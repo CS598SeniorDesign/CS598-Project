@@ -7,12 +7,12 @@ on:
       - testing
       - qa
       - production
+  # Pushes to production run CI from the Deploy workflow (deploy.yml calls this one), so it is not listed here.
   push:
     branches:
       - main
       - testing
       - qa
-      - production
       - 'feature/**'
       - 'bugfix/**'
       - 'hotfix/**'
@@ -20,11 +20,33 @@ on:
       - 'refactor/**'
       - 'docs/**'
       - 'chore/**'
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
+  promotion-path:
+    name: Promotion path
+    # Code reaches production only through main -> qa -> production. Make this a required status check on qa and
+    # production; the Deploy workflow enforces the same order again before deploying.
+    if: github.event_name == 'pull_request' && (github.base_ref == 'qa' || github.base_ref == 'production')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pull requests into qa come from main, and into production from qa
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$BASE" = qa ]; then expected=main; else expected=qa; fi
+          if [ "$HEAD" != "$expected" ] || [ "$HEAD_REPO" != "$REPO" ]; then
+            echo "::error::Pull requests into $BASE must come from this repository's $expected branch, not $HEAD_REPO:$HEAD."
+            exit 1
+          fi
+
+
   backend-lint:
     name: Backend lint
     runs-on: ubuntu-latest
@@ -824,15 +846,24 @@ jobs:
 
   production-gate:
     name: Production gate
-    if: github.ref == 'refs/heads/production'
+    # qa-validation only runs on testing/qa, so on production it is skipped. A plain `needs` would then skip this job
+    # too; always() keeps it running, and the first step fails it if any test job failed.
+    if: always() && github.ref == 'refs/heads/production'
     runs-on: ubuntu-latest
     needs:
       - backend-tests
       - frontend-tests
       - frontend-e2e
       - qa-validation
+      - production-images
 
     steps:
+      - name: Require the test and image jobs to pass
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: |
+          echo "A required job failed; production will not be deployed." >&2
+          exit 1
+
       - name: Production approval gate
         run: |
           echo "Production branch reached. This is the final deployment gate."

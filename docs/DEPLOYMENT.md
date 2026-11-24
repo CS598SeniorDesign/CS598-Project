@@ -21,7 +21,7 @@ server; this guide covers the accounts and settings that live outside the reposi
   11. [First deployment](#11-first-deployment)
   12. [Uptime monitoring (UptimeRobot)](#12-uptime-monitoring-uptimerobot)
   13. [Scheduled backups and a restore drill](#13-scheduled-backups-and-a-restore-drill)
-  14. [Staging (optional)](#14-staging-optional)
+  14. [Promotion: main → qa → production](#14-promotion-main--qa--production)
   15. [Release v1.0.0-RELEASE](#15-release-v100-release)
 - [Day-to-day operations](#day-to-day-operations)
 - [Running a release on one machine](#running-a-release-on-one-machine)
@@ -34,6 +34,7 @@ Browser ──HTTPS──▶ Caddy (ports 80/443, free Let's Encrypt certificate
                      └── everything else                             ──▶ Next.js
                    Django ──▶ PostgreSQL + pgvector, Redis
                    Celery worker + beat ──▶ BGG imports, recommender training, cleanup jobs
+                   Email worker ──SMTP 587──▶ Brevo ──▶ users' inboxes (verification, password reset)
                    Nightly cron ──▶ pg_dump ──▶ Oracle Object Storage
                    Errors ──▶ Sentry          Uptime ◀── UptimeRobot polls /health/
 ```
@@ -43,27 +44,37 @@ site is served from a single origin, so session cookies and CSRF work exactly as
 
 **Deployments:**
 
-1. A push to `production` (or `main`, for staging) runs CI.
-2. When CI passes, the **Deploy** workflow builds the images and pushes them to GitHub Container Registry, tagged
-   `sha-<commit>`.
-3. It then waits for a reviewer to approve (production only), copies `deploy/` to the server, and runs
-   `scripts/deploy.sh`.
-4. The script starts the new release and checks that it's healthy. If it isn't, it rolls back to the previous release
+There is one deployed environment, production, and only the `production` branch deploys to it. Code is promoted
+through pull requests, `feature/*` → `main` → `qa` → `production`, with CI passing at every step (see
+[section 14](#14-promotion-main--qa--production)).
+
+1. Merging the `qa` → `production` pull request pushes to `production`, which starts the **Deploy** workflow.
+   Pushes to `main` and `qa`, and pull requests, run CI only. They never deploy.
+2. **Promotion check:** the code on `production` must be identical to code that passed CI on `qa`, and to code that
+   passed CI on `main`. Anything that skipped a branch, or was changed on the way, is refused.
+3. **CI** runs again on the `production` commit (`deploy.yml` calls `ci.yml`).
+4. The images are built and pushed to GitHub Container Registry, tagged `sha-<commit>`.
+5. **Manual approval:** the run pauses until a required reviewer approves the `production` environment. It then copies
+   `deploy/` to the server and runs `scripts/deploy.sh`.
+6. The script starts the new release and checks that it's healthy. If it isn't, it rolls back to the previous release
    automatically.
 
 ## What's in the repository
 
 | File | Purpose |
 | :--- | :--- |
-| `deploy/docker-compose.prod.yml` | The production stack: Caddy, PostgreSQL + pgvector, Redis, Django, Celery worker and beat, Next.js, and Flower (optional) |
+| `deploy/docker-compose.prod.yml` | The production stack: Caddy, PostgreSQL + pgvector, Redis, Django, Celery worker and beat, the email worker, Next.js, and Flower (optional) |
 | `deploy/Caddyfile` | HTTPS, routing, blocking of private endpoints (`/ready/`, `/metrics/`, `/admin/`), HSTS |
 | `deploy/.env.production.example` | Every setting the server needs, with instructions; copied to `.env` on the server |
 | `deploy/scripts/deploy.sh` | Starts a release, waits for health checks, and rolls back automatically (`--rollback` to do it by hand) |
 | `deploy/scripts/backup-db.sh` / `restore-db.sh` | Nightly database backup to object storage, and restore |
-| `.github/workflows/deploy.yml` | Builds, pushes and deploys after CI passes; can be run by hand to redeploy or roll back |
+| `.github/workflows/deploy.yml` | On a push to `production` only: checks the code came through `main` and `qa`, runs CI, builds and pushes images, waits for approval, deploys. Can be run by hand on `production` to redeploy or roll back |
+| `.github/workflows/ci.yml` → `promotion-path` | Fails pull requests into `qa` that don't come from `main`, and into `production` that don't come from `qa` |
 | `.github/workflows/release-image.yml` | On a `v*` tag: builds amd64 and arm64 images and publishes a GitHub Release |
 | `.github/workflows/ci.yml` → `production-images` | Builds the production images on every push and pull request, so a broken image is caught before deploy |
-| `backend/config/settings.py` | Sentry (when `SENTRY_DSN` is set) |
+| `backend/config/settings.py` | Sentry (when `SENTRY_DSN` is set), SMTP mailer, email queue routing |
+| `backend/users/adapter.py` / `users/tasks.py` | Account emails: rendered during the request, queued on the `email` Celery queue, sent by the email worker with retries |
+| `backend/users/management/commands/sync_site.py` | Sets the site name and domain used in emails from `SITE_NAME` and `FRONTEND_URL`; run by `entrypoint.sh` on every start |
 
 ## Services and cost
 
@@ -74,7 +85,7 @@ site is served from a single origin, so session cookies and CSRF work exactly as
 | DNS | Cloudflare Free | $0 | |
 | HTTPS certificates | Let's Encrypt, through Caddy | $0 | Renewed automatically |
 | Container registry, CI/CD | GitHub Container Registry, GitHub Actions | $0 | Private repos get a monthly Actions minutes allowance; ARM image builds use roughly 20–40 minutes each |
-| Email | Brevo Free | $0 | 300 emails/day |
+| Email (SMTP relay) | Brevo Free | $0 | 300 emails/day. Alternatives with free tiers: Resend, Mailjet, Amazon SES (any SMTP relay works; only the `SMTP_*` values change) |
 | Backups | Oracle Object Storage (Always Free) | $0 | 20 GB |
 | Error tracking | Sentry Developer (free) | $0 | One user, limited events per month |
 | Uptime monitoring | UptimeRobot Free | $0 | 5-minute checks |
@@ -87,32 +98,31 @@ Free-tier limits change. Check each provider's current terms when you sign up.
 
 - [x] Apply for the [GitHub Student Developer Pack](https://education.github.com/pack) with your school email, if you don't
   already have it.
-- [ ] From the pack's offers, claim a free domain (Namecheap's `.me` offer or Name.com's offer, whichever is listed).
-  Pick a short name, e.g. `questlog.me`.
-- [ ] Turn on WHOIS privacy and auto-renew notifications at the registrar.
-- [ ] Note the renewal date and cost in the team's notes. The domain is only free for the first year.
+- [x] From the pack's offers, claim a free domain (Namecheap's `.me` offer or Name.com's offer, whichever is listed).
+  QuestLog's domain is **`questlogstats.me`** (most `questlog.*` names were taken).
+- [x] Turn on WHOIS privacy and auto-renew notifications at the registrar.
+- [x] Note the renewal date and cost in the team's notes. The domain is only free for the first year.
 
 ## 2. DNS (Cloudflare)
 
 - [x] Create a free account at <https://dash.cloudflare.com/sign-up> and **Add a site** with your domain, choosing the
   Free plan.
-- [ ] Copy the two nameservers Cloudflare shows. At your registrar, replace the domain's nameservers with them. This
+- [x] Copy the two nameservers Cloudflare shows. At your registrar, replace the domain's nameservers with them. This
   can take up to 24 hours to take effect.
 - [ ] After creating the server (section 3), add DNS records in Cloudflare:
   - `A` record, name `@`, value = the server's public IP, **Proxy status: DNS only (grey cloud)**.
-  - Optional: `A` record `staging` pointing to the staging server.
   - Keep DNS-only so Caddy can get its certificate directly. If you later want Cloudflare's proxy, switch to "Proxied"
     and set **SSL/TLS → Full (strict)**.
-- [ ] Check it resolves: `dig +short <your-domain>` should print the server IP.
+- [ ] Check it resolves: `dig +short questlogstats.me` should print the server IP.
 
 ## 3. Server (Oracle Cloud Always Free)
 
-- [ ] Sign up at <https://signup.cloud.oracle.com>. Choose a home region close to your users; Always Free capacity is
+- [x] Sign up at <https://signup.cloud.oracle.com>. Choose a home region close to your users; Always Free capacity is
   only in your home region, and you can't change it later.
 - [ ] **Compute → Instances → Create instance:**
   - Image: **Canonical Ubuntu 24.04** (the aarch64 build).
   - Shape: **Ampere → VM.Standard.A1.Flex**, **2 OCPUs and 12 GB memory**. The Always Free allowance is 4 OCPUs and
-    24 GB in total, so this leaves room for a staging server.
+    24 GB in total, so this leaves room to grow.
   - Networking: create a new VCN with a public subnet, and **assign a public IPv4 address**.
   - SSH keys: upload your personal public key (`~/.ssh/id_ed25519.pub`; create one with `ssh-keygen -t ed25519`).
   - Boot volume: 100 GB (the Always Free allowance is 200 GB in total).
@@ -171,14 +181,40 @@ Run these over SSH as the default `ubuntu` user: `ssh ubuntu@<server-ip>`.
 
 ## 5. Email (Brevo)
 
-Sign-up requires email verification, so the site can't onboard users without working email.
+Sign-up requires email verification (`ACCOUNT_EMAIL_VERIFICATION = "mandatory"`), so the site can't onboard users
+without working email.
 
-- [ ] Create a free account at <https://www.brevo.com>.
+**How verification emails are sent:**
+
+1. A user signs up. allauth creates the account (unverified) and asks the adapter (`users/adapter.py`) to send the
+   confirmation email.
+2. The adapter renders the email during the request, with a link to
+   `https://questlogstats.me/account/verify-email/<key>`, and queues it on the `email` Celery queue. Sign-up returns
+   straight away.
+3. The **`email-worker`** container (in `docker-compose.prod.yml`) picks it up and sends it through Brevo's SMTP relay.
+   Temporary failures (timeouts, relay outages, rate limits) are retried 5 times over about 15 minutes. A rejected
+   recipient is not retried. If Redis is down when the email is queued, it's sent directly instead.
+4. The user clicks the link. The Next.js page at `/account/verify-email/[key]` confirms it with Django.
+
+The same path handles password-reset emails. In development, with no `SMTP_HOST`, emails are printed to the backend's
+log instead.
+
+> **Known gap:** password-reset emails link to `/account/password/reset/key/<key>` (`HEADLESS_FRONTEND_URLS` in
+> `settings.py`), but the frontend has no page there yet, so those links 404. Verification emails work.
+
+**Set up Brevo:**
+
+- [ ] Create a free account at <https://www.brevo.com>. New accounts sometimes have to be activated before they can send
+  over SMTP. If Brevo asks you to complete your profile or request activation, do that first.
 - [ ] **Senders, Domains & Dedicated IPs → Domains → Add a domain**, enter your domain, and add the DNS records Brevo
-  shows (the Brevo code, DKIM and DMARC TXT records) in Cloudflare. Wait for Brevo to show the domain as authenticated.
-- [ ] Add a sender, e.g. `noreply@<your-domain>`.
+  shows (the Brevo code, DKIM and DMARC records) in Cloudflare, each as **DNS only**. Wait for Brevo to show the
+  domain as authenticated. Without this, verification emails land in spam or are rejected.
+- [ ] Add a sender, e.g. `noreply@questlogstats.me`. This must match `DEFAULT_FROM_EMAIL` in `.env`.
 - [ ] **SMTP & API → SMTP:** generate an SMTP key. Note the SMTP server (`smtp-relay.brevo.com`), port `587` and your
-  SMTP login. These go into `.env` (section 10).
+  SMTP login (shown on that page; it's not always your account email). These go into `.env` (section 10) as
+  `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` and `SMTP_PASSWORD`.
+- Port 587 (STARTTLS) is used because many cloud providers, Oracle included, block outbound port 25. No firewall change
+  is needed for outbound 587.
 
 ## 6. BoardGameGeek API token
 
@@ -219,9 +255,12 @@ In the repository's **Settings**:
 
 - [ ] **Actions → General → Workflow permissions:** "Read repository contents and packages permissions". The
   workflows ask for anything more themselves.
-- [ ] **Environments → New environment `production`:**
-  - [ ] **Required reviewers:** add at least one teammate. Every production deploy then waits for approval.
-  - [ ] **Deployment branches:** "Selected branches" → `production`.
+- [ ] **Environments → New environment `production`** (the only environment):
+  - [ ] **Required reviewers:** add at least one teammate. Every production deploy, including rollbacks, then waits
+    for one of them to approve.
+  - [ ] **Prevent self-review:** on, so the person who merged to `production` can't approve their own deploy.
+  - [ ] **Deployment branches and tags:** "Selected branches and tags" → `production` only. Even a manual run from
+    another branch can't use the production secrets. The workflow also refuses to run anywhere else.
   - [ ] **Secrets:**
 
     | Secret | Value |
@@ -235,22 +274,29 @@ In the repository's **Settings**:
 
     | Variable | Value |
     | :--- | :--- |
-    | `APP_DOMAIN` | e.g. `questlog.me` |
+    | `APP_DOMAIN` | `questlogstats.me` |
     | `DEPLOY_PATH` | `/opt/questlog` |
     | `SENTRY_ORG` / `SENTRY_PROJECT` | Sentry organization slug / `questlog-backend` |
 - [ ] **Repository variables** (Secrets and variables → Actions → Variables):
   - [ ] `IMAGE_PLATFORMS`: optional; defaults to `linux/arm64`, which is what the Oracle server needs.
   - [ ] `BUILD_RUNNER`: optional; set to `ubuntu-24.04-arm` **only if the repository is public**, which builds ARM
     images natively in a few minutes. Otherwise they're built under QEMU emulation, which is slower but works.
-- [ ] **Branches → add a rule for `production`:** require a pull request and the CI status checks before merging.
+- [ ] **Rules → Rulesets** (or **Branches → branch protection rules**), one each for `main`, `qa` and `production`:
+  - [ ] Require a pull request before merging, with at least one approval.
+  - [ ] Require status checks to pass: **CI summary**, **Backend unit tests**, **Frontend unit tests** and
+    **Production images build**. For `qa` and `production`, also require **Promotion path**, which fails pull requests
+    into `qa` that don't come from `main`, and pull requests into `production` that don't come from `qa`.
+  - [ ] Block force pushes and deletions. Don't allow bypassing, so nobody can push straight to `production`.
+    (A direct push would fail the Deploy workflow's promotion check anyway, but it would leave `production` broken.)
 - [ ] After the first deploy, open **Packages** (the organization's or your profile's) → `questlog-backend` and
   `questlog-frontend` → **Package settings**. Confirm the repository has access ("Inherit access from source
   repository"). To let others download the release artifact, change the visibility to Public.
 
 ## 10. Configure the server's .env
 
-- [ ] Run **Actions → Deploy → Run workflow** once (environment `production`, image tag empty) and approve it. Its
-  "Copy deployment files" step puts `docker-compose.prod.yml`, `Caddyfile`, `scripts/` and `.env.production.example`
+- [ ] Promote the deployment files to `production` (section 14: `main` → `qa` → `production`). That push starts
+  **Deploy**. Approve it when it pauses. (Later, **Actions → Deploy → Run workflow** with branch `production` and an
+  empty image tag redeploys the head of `production`.) Its "Copy deployment files" step puts `docker-compose.prod.yml`, `Caddyfile`, `scripts/` and `.env.production.example`
   into `/opt/questlog`. The deploy step then stops because `.env` doesn't exist yet, which is expected.
 - [ ] On the server, as the `deploy` user (`sudo -iu deploy`):
   ```bash
@@ -261,35 +307,45 @@ In the repository's **Settings**:
   ```
   Replace every `<...>` value: the domain, a lowercase GitHub owner in the image names, generated secrets
   (`openssl rand -base64 48 | tr -d '\n/+='`), and the database and Redis passwords (letters and digits only for
-  Redis), plus the Brevo, BGG, Sentry and backup values from the sections above.
+  Redis), plus the Brevo, BGG, Sentry and backup values from the sections above. Check that `FRONTEND_URL` is
+  `https://questlogstats.me`: it sets the link in verification emails and the site domain.
 - [ ] Check nothing is left to fill in: `grep -n '=<' .env` should print nothing.
 
 ## 11. First deployment
 
-- [ ] Run **Actions → Deploy → Run workflow** again (environment `production`) and approve it. Watch the "Deploy on
-  the server" step; it ends with `Deployed sha-...`. From then on, merging to `production` deploys automatically
-  after approval.
-- [ ] Open `https://<your-domain>`. The certificate should be valid (issued by Let's Encrypt).
+- [ ] Run **Actions → Deploy → Run workflow** again, with branch `production` and an empty image tag, and approve it.
+  Watch the "Deploy on the server" step; it ends with `Deployed sha-...`. From then on, merging `qa` into `production`
+  deploys after approval.
+- [ ] Open `https://questlogstats.me`. The certificate should be valid (issued by Let's Encrypt).
 - [ ] On the server, finish setting up the application:
   ```bash
   cd /opt/questlog
   C="docker compose -f docker-compose.prod.yml --env-file .env --env-file .image.env"
-  # The site name and domain used in verification and password-reset emails:
-  $C exec backend python manage.py shell -c "from django.contrib.sites.models import Site; Site.objects.update_or_create(id=1, defaults={'domain': '<your-domain>', 'name': 'QuestLog'})"
   $C exec backend python manage.py createsuperuser
   # Build the recommender once (Celery beat runs it nightly afterwards):
   $C exec backend python manage.py train_recommender
   ```
-- [ ] Sign up with a real email address and confirm the verification email arrives and its link works.
+  The site name and domain used in emails are set automatically on every start (`manage.py sync_site`, from
+  `SITE_NAME` and `FRONTEND_URL`).
+- [ ] **Check email end to end:**
+  - [ ] Check the SMTP credentials directly. This sends one test email, bypassing the queue:
+    `$C exec backend python manage.py sendtestemail <your-own-address>`
+  - [ ] Sign up on the site with a real address you can read. The email should arrive within a few seconds, not in
+    spam, from `DEFAULT_FROM_EMAIL`, with the subject `[QuestLog] Please Confirm Your Email Address`.
+  - [ ] Click the link. It should open `https://questlogstats.me/account/verify-email/...`, and logging in should then
+    work.
+  - [ ] Check the worker logged it: `$C logs email-worker | grep email_sent`.
+  - If nothing arrives, look for `email_retry`, `email_failed` or `email_rejected` in `$C logs email-worker`, then
+    check Brevo's **Transactional → Logs**.
 - [ ] Send a Sentry test event and confirm it appears in Sentry:
   `$C exec backend python manage.py shell -c "import sentry_sdk; sentry_sdk.capture_message('QuestLog Sentry test')"`
-- [ ] Check `https://<your-domain>/ready/` returns **404**, because it's private on purpose. Readiness is checked on the
+- [ ] Check `https://questlogstats.me/ready/` returns **404**, because it's private on purpose. Readiness is checked on the
   server instead by `deploy.sh`.
 
 ## 12. Uptime monitoring (UptimeRobot)
 
 - [ ] Create a free account at <https://uptimerobot.com>.
-- [ ] **Add New Monitor:** type HTTP(s), URL `https://<your-domain>/health/`, interval 5 minutes.
+- [ ] **Add New Monitor:** type HTTP(s), URL `https://questlogstats.me/health/`, interval 5 minutes.
 - [ ] Alert contacts: add the team's email addresses (and optionally a Discord/Slack webhook).
 - [ ] Optional: create a free public status page and link it from the README.
 - [ ] Test it: stop the backend for a few minutes (`$C stop backend`, then `$C start backend`) and confirm the alert
@@ -316,25 +372,40 @@ In the repository's **Settings**:
   ```
 - [ ] For a real restore, which **replaces all data**, run `sh scripts/restore-db.sh backups/<file>.dump`.
 
-## 14. Staging (optional)
+## 14. Promotion: main → qa → production
 
-Merges to `main` deploy to the `staging` environment once it's configured. Until then that step is skipped with a
-notice.
+Every change follows the same path. CI must pass at each step, and only the last step deploys:
 
-- [ ] Create a second Always Free instance with the remaining allowance (2 OCPUs, 12 GB), and repeat sections 3–4 for
-  it.
-- [ ] Add a Cloudflare `A` record `staging` pointing to it.
-- [ ] Create a GitHub environment named `staging` with the same secrets and variables, using the staging values (no
-  required reviewers). Repeat sections 10–11 with `APP_DOMAIN=staging.<your-domain>` and
-  `SENTRY_ENVIRONMENT=staging`. Use a separate backup bucket, or skip backups for staging.
+1. **`feature/*` → `main`:** open a pull request, get a review, merge when CI is green. The push to `main` runs CI.
+2. **`main` → `qa`:** open a pull request from `main` into `qa`, and merge it once CI (including **QA validation**) is
+   green. Do the manual QA pass on this code.
+3. **`qa` → `production`:** open a pull request from `qa` into `production`, and merge it once CI is green. This
+   starts **Deploy**, which:
+   - checks that this exact code passed CI on `qa` and on `main` (**Check the code went through main and qa**);
+   - runs CI again, then builds the images;
+   - waits for a reviewer to approve the `production` environment (**Review deployments** on the run page), then
+     deploys.
+
+Rules that keep promotion working:
+
+- Merge with **merge commits** or **squash**, and don't change anything in the promotion pull requests themselves.
+  The check compares code, not commit IDs, so it accepts the merge commit `production` gets, but it refuses code that
+  never existed on `qa` or `main`.
+- If a promotion pull request has conflicts, `production` (or `qa`) has drifted. Fix it on `main` and promote again;
+  don't resolve the conflict in the promotion pull request.
+- **Hotfixes** go the same way, just quickly: fix on a `hotfix/*` branch, merge to `main`, then promote to `qa` and
+  `production`.
+- If a reviewer doesn't approve within 30 days, the run expires and nothing deploys. Rejecting it stops that deploy.
 
 ## 15. Release v1.0.0-RELEASE
 
-- [ ] When `main` is final, tag it: `git tag v1.0.0-RELEASE && git push origin v1.0.0-RELEASE`.
+- [ ] When the release has been deployed from `production`, tag that commit:
+  `git fetch origin && git tag v1.0.0-RELEASE origin/production && git push origin v1.0.0-RELEASE`.
 - [ ] The **Release images** workflow builds amd64 and arm64 images tagged `v1.0.0-RELEASE`, and creates a GitHub
-  Release with `questlog-v1.0.0-RELEASE-deploy.tar.gz` attached. This is the course's containerized artifact.
-- [ ] To deploy exactly that release: **Actions → Deploy → Run workflow**, environment `production`, image tag
-  `v1.0.0-RELEASE`.
+  Release with `questlog-v1.0.0-RELEASE-deploy.tar.gz` attached. This is the course's containerized artifact. It
+  doesn't deploy anything.
+- [ ] To redeploy exactly that release later: **Actions → Deploy → Run workflow**, branch `production`, image tag
+  `v1.0.0-RELEASE`, then approve. The tag must point into `production`'s history.
 - [ ] Add the live URL, the release link and the uptime status page to the README.
 
 ---
@@ -343,9 +414,10 @@ notice.
 
 | Task | How |
 | :--- | :--- |
-| Deploy | Merge to `production` and approve the run in Actions |
-| Roll back | **Actions → Deploy → Run workflow**, image tag = an earlier `sha-...` (shown in previous runs' summaries). On the server: `sh scripts/deploy.sh --rollback` |
-| Logs | `$C logs -f backend celery-worker` (JSON lines; search by `request_id`) |
+| Deploy | Promote `main` → `qa` → `production` with pull requests (section 14), then approve the Deploy run in Actions |
+| Roll back | **Actions → Deploy → Run workflow**, branch `production`, image tag = an earlier `sha-...` (shown in previous runs' summaries), then approve. It must be a commit from `production`'s history. On the server: `sh scripts/deploy.sh --rollback` |
+| Logs | `$C logs -f backend celery-worker email-worker` (JSON lines; search by `request_id`) |
+| Emails not arriving | `$C logs email-worker` (`email_sent` / `email_retry` / `email_failed` / `email_rejected`), then Brevo's Transactional → Logs. Queued emails wait in Redis and send once the worker is back |
 | Celery UI | `$C --profile tools up -d flower`, then from your machine `ssh -L 5555:localhost:5555 deploy@<server>` and open <http://localhost:5555>. Set `FLOWER_BASIC_AUTH` in `.env` first |
 | Django admin | Off by default (`ADMIN_ENABLED=False`) and blocked by Caddy. Use `manage.py shell` or `createsuperuser` over SSH |
 | Change a setting | Edit `/opt/questlog/.env`, then `$C up -d` |

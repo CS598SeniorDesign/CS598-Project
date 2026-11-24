@@ -97,6 +97,9 @@ if importlib.util.find_spec("django_migration_linter") is not None:
     INSTALLED_APPS.append("django_migration_linter")
 
 SITE_ID = 1
+# Shown in account email subjects. `manage.py sync_site` (run by entrypoint.sh) applies it, with the domain taken from
+# FRONTEND_URL.
+SITE_NAME = env.str("SITE_NAME", default="QuestLog")
 
 AUTH_USER_MODEL = "users.User"
 
@@ -192,6 +195,9 @@ CELERY_RESULT_EXPIRES = 60 * 60 * 24
 CELERY_WORKER_HIJACK_ROOT_LOGGER = False
 CELERY_WORKER_SEND_TASK_EVENTS = True  # lets Flower show task progress
 CELERY_TASK_SEND_SENT_EVENT = True
+# Account emails (users.tasks.send_email) have their own queue, so they are not held up behind long imports or model
+# training. Production runs a dedicated email worker for it; in development the single worker serves both queues.
+CELERY_TASK_ROUTES = {"users.tasks.send_email": {"queue": "email"}}
 # Run tasks inline instead of queueing them, for working without a worker (e.g. running the backend outside Docker).
 CELERY_TASK_ALWAYS_EAGER = env.bool("CELERY_TASK_ALWAYS_EAGER", default=False)
 # In eager mode, still save results so status endpoints (e.g. GET /plays/sync/<task_id>/) work.
@@ -268,6 +274,8 @@ ACCOUNT_USER_MODEL_USERNAME_FIELD = None
 ACCOUNT_EMAIL_CONFIRMATION_EXPIRE_DAYS = 3
 ACCOUNT_LOGIN_METHODS = {"email"}
 ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*"]
+# Queues verification and password-reset emails for the Celery email worker (see users/tasks.py).
+ACCOUNT_ADAPTER = "users.adapter.AccountAdapter"
 
 HEADLESS_ONLY = True
 HEADLESS_CLIENTS = ("browser",)  # drops the app/token endpoints
@@ -296,6 +304,8 @@ if SMTP_HOST:
                 "use_tls": env.bool("SMTP_USE_TLS", default=True),
                 "username": env.str("SMTP_USER", default=""),
                 "password": env.str("SMTP_PASSWORD", default=""),
+                # Without a timeout, an unresponsive relay would hold a worker (or a request) indefinitely.
+                "timeout": env.int("SMTP_TIMEOUT", default=15),
             },
         },
     }
@@ -303,6 +313,10 @@ else:
     MAILERS = {"default": {"BACKEND": "django.core.mail.backends.console.EmailBackend"}}
 
 DEFAULT_FROM_EMAIL = env.str("DEFAULT_FROM_EMAIL", default="QuestLog <noreply@localhost>")
+SERVER_EMAIL = DEFAULT_FROM_EMAIL
+# Send account emails from a Celery worker rather than inside the request. On by default when SMTP is configured, so
+# in development (console backend) the verification link still appears in the backend's own log.
+EMAIL_SEND_ASYNC = env.bool("EMAIL_SEND_ASYNC", default=bool(SMTP_HOST))
 # Internationalization
 # https://docs.djangoproject.com/en/6.0/topics/i18n/
 
@@ -418,6 +432,7 @@ LOGGING = {
 # beat runs are sent to Sentry. Events carry the request_id (see core.middleware) and only the user's ID: no emails, IP
 # addresses, cookies or request bodies (send_default_pii=False).
 SENTRY_DSN = env.str("SENTRY_DSN", default="")
+SENTRY_SCRUBBED_FIELDS = ["email_message", "email_messages", "message", "msg", "recipients", "from_email", "email"]
 if SENTRY_DSN:
     import logging
 
@@ -425,6 +440,7 @@ if SENTRY_DSN:
     from sentry_sdk.integrations.celery import CeleryIntegration
     from sentry_sdk.integrations.django import DjangoIntegration
     from sentry_sdk.integrations.logging import LoggingIntegration
+    from sentry_sdk.scrubber import DEFAULT_DENYLIST, EventScrubber
 
     sentry_sdk.init(
         dsn=SENTRY_DSN,
@@ -438,6 +454,8 @@ if SENTRY_DSN:
         ],
         traces_sample_rate=env.float("SENTRY_TRACES_SAMPLE_RATE", default=0.1),
         send_default_pii=False,
+        # Stack-frame variables that hold an email and its recipients (users.tasks and Django's SMTP backend).
+        event_scrubber=EventScrubber(denylist=[*DEFAULT_DENYLIST, *SENTRY_SCRUBBED_FIELDS]),
     )
 
 # Monitoring: GET /metrics/ serves Prometheus metrics to callers sending "Authorization: Bearer <METRICS_TOKEN>".

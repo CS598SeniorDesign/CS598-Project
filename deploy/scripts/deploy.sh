@@ -49,15 +49,16 @@ container_health() {
   docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id"
 }
 
-# Wait until Django, the worker and Next.js report healthy, and Django's readiness check passes.
+# Wait until Django, both workers and Next.js report healthy, and Django's readiness check passes.
 wait_until_healthy() {
   deadline=$(( $(date +%s) + HEALTH_TIMEOUT_SECONDS ))
   while [ "$(date +%s)" -lt "$deadline" ]; do
     backend=$(container_health backend)
     worker=$(container_health celery-worker)
+    email=$(container_health email-worker)
     frontend=$(container_health frontend)
-    echo "  backend=$backend worker=$worker frontend=$frontend"
-    if [ "$backend" = healthy ] && [ "$worker" = healthy ] && [ "$frontend" = healthy ]; then
+    echo "  backend=$backend worker=$worker email=$email frontend=$frontend"
+    if [ "$backend" = healthy ] && [ "$worker" = healthy ] && [ "$email" = healthy ] && [ "$frontend" = healthy ]; then
       # /ready/ checks PostgreSQL and Redis from inside Django.
       if $COMPOSE exec -T backend python -c \
         "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready/', timeout=5)" >/dev/null 2>&1; then
