@@ -54,10 +54,14 @@ RUN apt-get update \
     && chown -R appuser /app
 
 COPY --from=builder /opt/venv /opt/venv
+# This stage starts from a fresh image, so it doesn't inherit base's PATH. Without it, python and gunicorn would be the
+# system ones, which have none of the dependencies.
+ENV PATH="/opt/venv/bin:$PATH"
 
 WORKDIR /app
 COPY --chown=appuser:appuser . .
-RUN chmod +x entrypoint.sh
+# Uploaded profile covers (MEDIA_ROOT). Created here so the volume mounted over it in production belongs to appuser.
+RUN chmod +x entrypoint.sh && install -d -o appuser -g appuser /app/media
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1

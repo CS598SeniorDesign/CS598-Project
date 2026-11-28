@@ -2,7 +2,7 @@ name: Release images
 
 # When a version tag is pushed (e.g. v1.0.0-RELEASE), build the backend and frontend images for both x86 and ARM, push
 # them to GitHub Container Registry tagged with the version, and publish a GitHub Release with the files needed to run
-# them. This is QuestLog's runnable containerized artifact: see "Running a release" in docs/DEPLOYMENT.md.
+# them. This is QuestLog's runnable containerized artifact: see "Running a release on one machine" in docs/DEPLOYMENT.md.
 
 on:
   push:

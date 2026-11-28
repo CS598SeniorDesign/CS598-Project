@@ -15,6 +15,10 @@ x-backend: &backend
   image: ${BACKEND_IMAGE:?set BACKEND_IMAGE in .env}:${IMAGE_TAG:?set by scripts/deploy.sh}
   env_file: .env
   restart: always
+  # Uploaded profile covers (MEDIA_ROOT). A volume, so they survive deploys; every backend-image service mounts it
+  # because account deletion removes the user's cover file.
+  volumes:
+    - media_data:/app/media
   logging: &logging
     driver: json-file
     options:
@@ -172,5 +176,6 @@ services:
 volumes:
   postgres_data:
   redis_data:
+  media_data:
   caddy_data:
   caddy_config:

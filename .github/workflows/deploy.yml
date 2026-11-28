@@ -239,7 +239,7 @@ jobs:
       - name: Check the environment is configured
         run: |
           if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_USER" ] || [ -z "$APP_DOMAIN" ]; then
-            echo "::error::The production environment is missing DEPLOY_HOST, DEPLOY_USER or APP_DOMAIN (see docs/DEPLOYMENT.md, section 9)."
+            echo "::error::The production environment is missing DEPLOY_HOST, DEPLOY_USER or APP_DOMAIN (see "Where configuration lives" in docs/DEPLOYMENT.md)."
             exit 1
           fi
 
