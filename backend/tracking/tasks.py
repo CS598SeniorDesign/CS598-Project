@@ -27,15 +27,15 @@ from dataclasses import asdict, dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-import requests
 from celery import shared_task
 from celery.result import AsyncResult
-from defusedxml import ElementTree
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.db import transaction
 from django.utils import timezone
 
+from catalog import bgg_client
 from profiles.models import Profile
 from tracking.models import LibraryItem
 from tracking.utils import (
@@ -59,7 +59,6 @@ logger = logging.getLogger(__name__)
 # Retries for BGG outages and rate limiting: 1, 2 and 4 minutes apart.
 MAX_RETRIES = 3
 RETRY_BACKOFF_SECONDS = 60
-RETRYABLE_HTTP_STATUSES = frozenset({429, 500, 502, 503, 504})
 # BGG answers a collection request with 202 until it has prepared the collection, usually within a minute. Each retry
 # waits a little longer: 15, 30, 45 ... seconds, about 9 minutes in all.
 COLLECTION_MAX_RETRIES = 8
@@ -194,6 +193,7 @@ def purge_removed_library_items() -> dict[str, int]:
 ImportRun = Callable[["User", str], tuple[dict[str, int], str]]
 
 
+@transaction.atomic
 def _run_import(task: Task, kind: ImportKind, user_id: str, run: ImportRun) -> dict[str, Any]:
     """
     Run an import for a user, retrying when BGG is unavailable, and always report a user-facing outcome.
@@ -205,7 +205,7 @@ def _run_import(task: Task, kind: ImportKind, user_id: str, run: ImportRun) -> d
     :returns: ``success``, ``detail``, and the import's counts.
     """
     task_id = task.request.id
-    user = get_user_model().objects.filter(pk=user_id, is_active=True).first()
+    user = get_user_model().objects.select_for_update().filter(pk=user_id, is_active=True).first()
     bgg_username = _linked_bgg_username(user) if user is not None else ""
     if user is None or not bgg_username:
         return _finish(kind, user_id, task_id, success=False, detail=kind.no_username_message)
@@ -214,15 +214,17 @@ def _run_import(task: Task, kind: ImportKind, user_id: str, run: ImportRun) -> d
         counts, message = run(user, bgg_username)
     except BggCollectionNotReadyError as exception:
         return _retry_or_fail(task, kind, user_id, exception, _not_ready_delay(task.request.retries))
-    except requests.RequestException as exception:
-        if not _is_retryable(exception):
+    except bgg_client.BoardGameGeekUnavailableError as exception:
+        # The BGG client has already retried briefly and decides which failures (timeouts, rate limiting, server
+        # errors) are worth retrying; these retries wait minutes instead.
+        if not exception.is_retryable:
             logger.warning("BGG %s import failed: %s", kind.name, exception)
             return _finish(kind, user_id, task_id, success=False, detail=CONNECTION_FAILED_MESSAGE)
         return _retry_or_fail(task, kind, user_id, exception, _retry_delay(task.request.retries))
     except BggCollectionError as exception:
         logger.warning("BGG rejected the %s import: %s", kind.name, exception)
         return _finish(kind, user_id, task_id, success=False, detail=COLLECTION_NOT_FOUND_MESSAGE)
-    except ElementTree.ParseError as exception:
+    except bgg_client.BoardGameGeekMalformedResponseError as exception:
         logger.error("Malformed BGG XML during %s import: %s", kind.name, exception)
         return _finish(kind, user_id, task_id, success=False, detail=INTERNAL_ERROR_MESSAGE)
     except Exception:
@@ -252,6 +254,7 @@ def _retry_or_fail(task: Task, kind: ImportKind, user_id: str, exception: Except
     return _finish(kind, user_id, task.request.id, success=False, detail=CONNECTION_FAILED_MESSAGE)
 
 
+@transaction.atomic
 def start_import(kind: ImportKind, task: Any, user: User) -> tuple[str | None, bool]:
     """
     Queue an import for the user, unless one of the same kind is already queued or running.
@@ -264,7 +267,10 @@ def start_import(kind: ImportKind, task: Any, user: User) -> tuple[str | None, b
         an existing one was returned).
     :rtype: tuple[str | None, bool]
     """
-    if not _linked_bgg_username(user):
+
+    # serializing import scheduling with account cleanup and reload potentially stale users.
+    user = get_user_model().objects.select_for_update().filter(pk=user.pk, is_active=True).first()
+    if user is None or not _linked_bgg_username(user):
         return None, False
 
     task_id = str(uuid.uuid4())
@@ -344,19 +350,6 @@ def _linked_bgg_username(user: User) -> str:
     :returns: The username, or an empty string if none is linked.
     """
     return (Profile.objects.filter(user=user).values_list("bgg_username", flat=True).first() or "").strip()
-
-
-def _is_retryable(exception: requests.RequestException) -> bool:
-    """
-    Whether a failed BGG request is worth retrying: connection problems, timeouts, rate limiting and server errors.
-
-    :param exception: The failure.
-    :returns: False for client errors such as an unknown username, which would fail again.
-    """
-    response = getattr(exception, "response", None)
-    if response is None:
-        return True
-    return response.status_code in RETRYABLE_HTTP_STATUSES
 
 
 def _retry_delay(retries: int) -> int:

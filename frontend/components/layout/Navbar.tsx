@@ -1,38 +1,39 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-type SessionResponse = {
-  meta?: {
-    is_authenticated?: boolean;
-  };
-};
+type SessionResponse = { meta?: { is_authenticated?: boolean } };
 
 function getCookie(name: string): string | null {
   const cookie = document.cookie
     .split("; ")
     .find((item) => item.startsWith(`${name}=`));
-
   return cookie ? decodeURIComponent(cookie.substring(name.length + 1)) : null;
 }
 
 export default function Navbar() {
+  const pathname = usePathname();
   const router = useRouter();
-
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    let active = true;
+
     async function checkSession() {
+      setIsLoading(true);
+
       try {
         const response = await fetch("/_allauth/browser/v1/auth/session", {
           credentials: "same-origin",
           cache: "no-store",
         });
+
+        if (!active) return;
 
         if (!response.ok) {
           setIsAuthenticated(false);
@@ -41,16 +42,20 @@ export default function Navbar() {
 
         const result: SessionResponse = await response.json();
 
-        setIsAuthenticated(result.meta?.is_authenticated === true);
+        if (active) setIsAuthenticated(result.meta?.is_authenticated === true);
       } catch {
-        setIsAuthenticated(false);
+        if (active) setIsAuthenticated(false);
       } finally {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
       }
     }
 
     void checkSession();
-  }, []);
+
+    return () => {
+      active = false;
+    };
+  }, [pathname]);
 
   async function handleLogout() {
     if (isLoggingOut) return;
@@ -61,74 +66,90 @@ export default function Navbar() {
     try {
       const csrfToken = getCookie("csrf_token");
 
-      if (!csrfToken) {
-        throw new Error(
-          "Missing security token. Please refresh and try again.",
-        );
-      }
+      if (!csrfToken)
+        throw new Error("Missing security token. Refresh and try again.");
 
       const response = await fetch("/_allauth/browser/v1/auth/session", {
         method: "DELETE",
         credentials: "same-origin",
-        headers: {
-          "X-CSRFToken": csrfToken,
-        },
+        headers: { "X-CSRFToken": csrfToken },
       });
 
-      if (!response.ok) {
+      if (!response.ok && response.status !== 401)
         throw new Error("Unable to log out. Please try again.");
-      }
 
       setIsAuthenticated(false);
       router.replace("/login");
       router.refresh();
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Something went wrong while logging out.",
-      );
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to log out.");
     } finally {
       setIsLoggingOut(false);
     }
   }
 
+  // The dashboard provides its own navigation, including the account dropdown.
+  if (pathname === "/dashboardPpt" || pathname.startsWith("/dashboardPpt/"))
+    return null;
+
   return (
-    <nav className="w-full flex flex-col px-10 mt-32">
-      <div className="w-full flex justify-between items-center">
-        {/* Logo */}
-        <Link href="/" className="text-4xl font-bold text-white tracking-wide">
+    <header className="w-full border-b border-border bg-navbar text-foreground shadow-sm">
+      <nav
+        aria-label="Main navigation"
+        className="mx-auto flex max-w-[1600px] items-center justify-between gap-4 px-5 py-4 lg:px-8"
+      >
+        <Link
+          href="/"
+          className="text-2xl font-extrabold tracking-tight text-foreground transition hover:text-link"
+        >
           QuestLog
         </Link>
 
-        {/* Navigation Links */}
-        <div className="flex items-center gap-6 text-xl">
-          <Link href="/login" className="hover:text-gray-400 transition">
-            Login
-          </Link>
+        {!isLoading && (
+          <div className="flex items-center gap-4 text-sm">
+            {isAuthenticated ? (
+              <>
+                <Link href="/dashboardPpt" className="font-semibold text-link">
+                  Dashboard
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  disabled={isLoggingOut}
+                  className="rounded-lg bg-indigo-600 px-4 py-2 font-medium text-white transition hover:bg-indigo-500 disabled:opacity-50"
+                >
+                  {isLoggingOut ? "Logging Out..." : "Log Out"}
+                </button>
+              </>
+            ) : (
+              <>
+                <Link
+                  href="/login"
+                  className="font-medium text-foreground transition hover:text-link"
+                >
+                  Login
+                </Link>
 
-          <Link href="/signup" className="hover:text-gray-400 transition">
-            Sign Up
-          </Link>
-
-          {!isLoading && isAuthenticated && (
-            <button
-              type="button"
-              onClick={handleLogout}
-              disabled={isLoggingOut}
-              className="bg-indigo-600 px-5 py-2 rounded-lg hover:bg-indigo-500 transition disabled:opacity-50"
-            >
-              {isLoggingOut ? "Logging Out..." : "Log Out"}
-            </button>
-          )}
-        </div>
-      </div>
+                <Link
+                  href="/signup"
+                  className="rounded-lg bg-indigo-600 px-4 py-2 font-medium text-white transition hover:bg-indigo-500"
+                >
+                  Sign Up
+                </Link>
+              </>
+            )}
+          </div>
+        )}
+      </nav>
 
       {error && (
-        <p role="alert" className="text-red-400 text-sm mt-3 text-right">
+        <p
+          role="alert"
+          className="px-8 pb-3 text-right text-sm text-red-400 [html[data-theme=light]_&]:text-red-700"
+        >
           {error}
         </p>
       )}
-    </nav>
+    </header>
   );
 }

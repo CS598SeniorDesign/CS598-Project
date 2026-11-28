@@ -49,6 +49,14 @@ environ.Env.read_env(os.path.join(BASE_DIR, ".env"))
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = env.str("DJANGO_SECRET_KEY", default="")
 BGG_API_TOKEN = env.str("BGG_API_TOKEN", default="")
+# The shortest gap QuestLog leaves between any two requests to BGG, across every process (see catalog.bgg_client).
+BGG_MINIMUM_SECONDS_BETWEEN_REQUESTS = env.float("BGG_MINIMUM_SECONDS_BETWEEN_REQUESTS", default=2.0)
+# How long BGG search results are kept before BGG is asked again for the same query.
+BGG_SEARCH_CACHE_SECONDS = env.int("BGG_SEARCH_CACHE_SECONDS", default=60 * 60 * 24)
+# Stored games older than this are fetched from BGG again (ratings and ranks change over time).
+BGG_CATALOG_REFRESH_DAYS = env.int("BGG_CATALOG_REFRESH_DAYS", default=30)
+# How many placeholder or stale games the nightly refresh fetches, 20 per BGG request.
+BGG_CATALOG_REFRESH_BATCH_SIZE = env.int("BGG_CATALOG_REFRESH_BATCH_SIZE", default=200)
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = env.bool("DEBUG", default=False)
@@ -89,6 +97,7 @@ INSTALLED_APPS = [
     "tracking",
     "users",
     "recommendations",
+    "community",
 ]
 
 # django-migration-linter is a development tool (`manage.py lintmigrations` in CI), so the production image does not
@@ -116,7 +125,14 @@ MIDDLEWARE = [
     "allauth.account.middleware.AccountMiddleware",
 ]
 
-STORAGES = {"staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"}}
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+    },
+}
 
 ROOT_URLCONF = "config.urls"
 
@@ -229,6 +245,12 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(day_of_week="mon", hour=4, minute=0),
         "kwargs": {"days": 7},
     },
+    # Fetches placeholder games (BGG was unreachable when they were stored) and games not refreshed in
+    # BGG_CATALOG_REFRESH_DAYS, up to BGG_CATALOG_REFRESH_BATCH_SIZE per night.
+    "refresh-stale-board-games-nightly": {
+        "task": "catalog.tasks.refresh_stale_board_games",
+        "schedule": crontab(hour=5, minute=0),
+    },
 }
 
 CHANNEL_LAYERS = {
@@ -310,7 +332,8 @@ if SMTP_HOST:
         },
     }
 else:
-    MAILERS = {"default": {"BACKEND": "django.core.mail.backends.console.EmailBackend"}}
+    # No SMTP server in development: print emails (e.g. verification links) to the backend's log, unwrapped.
+    MAILERS = {"default": {"BACKEND": "core.email_backends.ReadableConsoleEmailBackend"}}
 
 DEFAULT_FROM_EMAIL = env.str("DEFAULT_FROM_EMAIL", default="QuestLog <noreply@localhost>")
 SERVER_EMAIL = DEFAULT_FROM_EMAIL
@@ -334,12 +357,13 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
-
+MEDIA_URL = "/media/"
+MEDIA_ROOT = BASE_DIR / "media"
 # django-migration-linter (`manage.py lintmigrations`): only lint QuestLog's own apps, since third-party migrations
 # (Django, allauth) are outside our control. Migrations listed in "ignore_name" were flagged but reviewed.
 # Every entry must say why it is safe.
 MIGRATION_LINTER_OPTIONS = {
-    "include_apps": ["catalog", "core", "profiles", "recommendations", "tracking", "users"],
+    "include_apps": ["catalog", "community", "core", "profiles", "recommendations", "tracking", "users"],
     "ignore_name": [
         # tracking: drops and recreates the play session tables to replace the BGG-based primary key. The tables held
         # no data in any environment, and rolling back recreates them.
@@ -366,6 +390,9 @@ REST_FRAMEWORK = {
         "anon": "60/min",
         "user": "300/min",
         "bgg-sync": "3/min",
+        "bgg-search": "30/min",
+        "player-search": "60/min",
+        "friend-requests": "30/hour",
         "recommendations": "60/min",
     },
 }

@@ -124,7 +124,7 @@ jobs:
         run: uv run python manage.py makemigrations --check --dry-run
 
       - name: Check for unreachable / non-reversible migrations
-        run: uv run python manage.py lintmigrations --include-apps catalog profiles recommendations tracking users
+        run: uv run python manage.py lintmigrations --include-apps catalog community profiles recommendations tracking users
 
       - name: Run migrations
         run: uv run python manage.py migrate --noinput
@@ -272,7 +272,7 @@ jobs:
       - name: Run Django tests
         run: |
           set -o pipefail
-          uv run pytest --cov=. --cov-report=term-missing --cov-report=xml:coverage.xml --cov-fail-under=60 -v 2>&1 | tee backend-test-output.txt
+          uv run pytest --cov=. --cov-report=term-missing --cov-report=xml:coverage.xml --cov-fail-under=85 -v 2>&1 | tee backend-test-output.txt
 
       - name: Upload backend coverage report
         if: always()
@@ -582,7 +582,7 @@ jobs:
           } >> frontend/.env
 
       - name: Set up Node
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'npm'
@@ -607,7 +607,7 @@ jobs:
 
       - name: Upload E2E report
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-test-report
           path: frontend/playwright-report/
@@ -615,7 +615,7 @@ jobs:
 
       - name: Upload E2E test log
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-test-log
           path: frontend-e2e-output.txt
@@ -623,7 +623,7 @@ jobs:
 
       - name: Upload accessibility audit log
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: accessibility-audit-log
           path: frontend-a11y-output.txt

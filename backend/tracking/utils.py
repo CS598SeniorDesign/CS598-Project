@@ -4,14 +4,13 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-import requests
-from defusedxml import ElementTree
 from django.db import transaction
 
+from catalog import bgg_client
+from catalog.models import UNKNOWN_GAME_NAME
+from catalog.services import CatalogSyncService
 from catalog.utils import get_existing_board_game
-from core.constants import REQUEST_HEADERS, VALID_STATUS_CODES
-from core.metrics import observe_external_call
-from core.utils import parse_optional_integer
+from core.utils import get_attribute, parse_optional_integer
 from tracking.models import LibraryItem, LibraryItemAlreadyExistsError, PlaySession
 
 if TYPE_CHECKING:
@@ -41,8 +40,9 @@ def import_bgg_plays(user: User, bgg_username: str) -> int:
     :type bgg_username: str
     :returns: The number of plays imported.
     :rtype: int
-    :raises requests.RequestException: If BGG cannot be reached or returns an error status. Worth retrying.
-    :raises defusedxml.ElementTree.ParseError: If BGG returns malformed XML.
+    :raises catalog.bgg_client.BoardGameGeekUnavailableError: If BGG cannot be reached or refuses the request. Worth
+        retrying when its ``is_retryable`` is True.
+    :raises catalog.bgg_client.BoardGameGeekMalformedResponseError: If BGG returns malformed XML.
     """
 
     current_page: int = 1
@@ -77,10 +77,10 @@ def fetch_bgg_plays(user: User, bgg_username: str) -> tuple[bool, str]:
 
     try:
         imported = import_bgg_plays(user, bgg_username)
-    except requests.RequestException as exception:
+    except bgg_client.BoardGameGeekUnavailableError as exception:
         logger.warning("BGG API fetch failed during play sync: %s", exception)
         return False, CONNECTION_FAILED_MESSAGE
-    except ElementTree.ParseError as exception:
+    except bgg_client.BoardGameGeekMalformedResponseError as exception:
         logger.error("Malformed BGG XML during play sync: %s", exception)
         return False, INTERNAL_ERROR_MESSAGE
     except (AttributeError, OSError, TypeError, ValueError) as exception:
@@ -106,8 +106,9 @@ def _sync_plays_page(user: User, bgg_username: str, page: int) -> tuple[int, int
     """
     Fetches a single page of plays from the BGG API and persists them to the database.
 
-    Uses a database transaction to ensure all records on a single page are saved atomically.
-    The page size is determined by the BGG API (defaulting to 100 records).
+    Games on the page that are not stored yet are fetched from BGG first, 20 per request, before the page's database
+    transaction opens, so no BGG request ever runs while the transaction holds its locks. The page is then saved
+    atomically. The page size is determined by the BGG API (defaulting to 100 records).
 
     :param user: The authenticated Django user requesting the sync.
     :type user: users.models.User
@@ -117,26 +118,15 @@ def _sync_plays_page(user: User, bgg_username: str, page: int) -> tuple[int, int
     :type page: int
     :returns: A tuple of (total_records_available_on_bgg, records_processed_this_page).
     :rtype: tuple[int, int]
-    :raises requests.HTTPError: If the API returns an error status code.
+    :raises catalog.bgg_client.BoardGameGeekUnavailableError: If BGG cannot be reached or refuses the request.
+    :raises catalog.bgg_client.BoardGameGeekMalformedResponseError: If BGG's response cannot be parsed.
     """
 
-    # Pass  username through params to encode it in URL
-    url = "https://boardgamegeek.com/xmlapi2/plays"
-    params: dict[str, str | int] = {"username": bgg_username, "page": page}
-    with observe_external_call("bgg", "plays"):
-        response = requests.get(url=url, params=params, headers=REQUEST_HEADERS, timeout=15)
-        response.raise_for_status()
-
-    if response.status_code not in VALID_STATUS_CODES:
-        logger.warning(
-            "BGG returned success code %s, but we expected 200/202.",
-            response.status_code,
-        )
-        return 0, 0
-
-    response_root: Element = ElementTree.fromstring(response.content)
+    response_root: Element = bgg_client.fetch_plays_page(bgg_username, page)
     total_on_bgg = int(response_root.get("total", 0))
     plays: list[Element[str]] = response_root.findall("play")
+
+    CatalogSyncService.ensure_games(_game_names_by_id(plays))
 
     with transaction.atomic():
         for play in plays:
@@ -145,11 +135,28 @@ def _sync_plays_page(user: User, bgg_username: str, page: int) -> tuple[int, int
     return total_on_bgg, len(plays)
 
 
-# --- BGG collection import ------------------------------------------------------------------------------------------
+def _game_names_by_id(plays: list[Element[str]]) -> dict[int, str]:
+    """
+    Collect the games a page of plays refers to, with the name each play gives for its game.
 
-COLLECTION_URL = "https://boardgamegeek.com/xmlapi2/collection"
-# Expansions are listed under the boardgame subtype too unless excluded explicitly.
-COLLECTION_PARAMS = {"subtype": "boardgame", "excludesubtype": "boardgameexpansion"}
+    :param plays: The page's ``<play>`` elements.
+    :type plays: list[xml.etree.ElementTree.Element]
+    :returns: Each game's BGG ID with its name, for storing a placeholder if BGG cannot provide the game. Plays without
+        a valid game ID are left out; ``PlaySession.create_from_xml`` skips them.
+    :rtype: dict[int, str]
+    """
+
+    names_by_id: dict[int, str] = {}
+
+    for play in plays:
+        bgg_id = parse_optional_integer(get_attribute(play, "item", "objectid"))
+        if bgg_id is not None:
+            names_by_id.setdefault(bgg_id, get_attribute(play, "item", "name") or UNKNOWN_GAME_NAME)
+
+    return names_by_id
+
+
+# --- BGG collection import ------------------------------------------------------------------------------------------
 
 ADDED = "added"
 UPDATED = "updated"
@@ -157,7 +164,7 @@ SKIPPED = "skipped"
 
 
 class BggCollectionNotReadyError(Exception):
-    """BGG accepted the collection request but is still preparing it (HTTP 202). Ask again after a short wait."""
+    """BGG is still preparing the collection (HTTP 202, even after the BGG client's own retries). Ask again later."""
 
 
 class BggCollectionError(Exception):
@@ -202,7 +209,8 @@ def import_bgg_collection(user: User, bgg_username: str) -> CollectionImportResu
     * Games the user removed in QuestLog are not added back.
 
     Games missing from the catalog are fetched from BGG, so a large first import can take a while; it runs in a Celery
-    worker (tracking.tasks.sync_bgg_collection).
+    worker (tracking.tasks.sync_bgg_collection). Every BGG request goes through catalog.bgg_client, which spaces
+    requests out and retries briefly when BGG asks it to.
 
     :param user: The Django user the library belongs to.
     :type user: users.models.User
@@ -212,23 +220,17 @@ def import_bgg_collection(user: User, bgg_username: str) -> CollectionImportResu
     :rtype: tracking.utils.CollectionImportResult
     :raises BggCollectionNotReadyError: If BGG is still preparing the collection.
     :raises BggCollectionError: If BGG reports an error, such as an unknown username.
-    :raises requests.RequestException: If BGG cannot be reached or returns an error status.
-    :raises defusedxml.ElementTree.ParseError: If BGG returns malformed XML.
+    :raises catalog.bgg_client.BoardGameGeekUnavailableError: If BGG cannot be reached or refuses the request.
+    :raises catalog.bgg_client.BoardGameGeekMalformedResponseError: If BGG's response cannot be parsed.
     """
 
-    with observe_external_call("bgg", "collection"):
-        response = requests.get(
-            url=COLLECTION_URL,
-            params={"username": bgg_username, **COLLECTION_PARAMS},
-            headers=REQUEST_HEADERS,
-            timeout=30,
-        )
-        response.raise_for_status()
+    try:
+        root: Element = bgg_client.fetch_collection(bgg_username)
+    except bgg_client.BoardGameGeekUnavailableError as exception:
+        if exception.status_code == 202:
+            raise BggCollectionNotReadyError("BGG is still preparing the collection.") from exception
+        raise
 
-    if response.status_code == 202:
-        raise BggCollectionNotReadyError("BGG is preparing the collection.")
-
-    root: Element = ElementTree.fromstring(response.content)
     if root.tag == "errors":
         raise BggCollectionError(root.findtext("error/message") or "BGG returned an error.")
 
