@@ -8,7 +8,7 @@ task delivers it, retrying with backoff. Tasks go to their own ``email`` queue (
 production serves with a dedicated worker so emails are never stuck behind long recommender or BGG import tasks.
 
 The rendered message (with the recipient's address) travels through Redis as a plain dict. Nothing here logs the
-address, and Sentry scrubs the ``email_message`` argument (see ``SENTRY_SCRUBBED_FIELDS`` in settings).
+address, and Sentry scrubs the ``email_message`` argument (see ``SCRUBBED_FIELDS`` in core.error_tracking).
 """
 
 from __future__ import annotations

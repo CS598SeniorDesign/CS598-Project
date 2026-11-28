@@ -24,7 +24,7 @@ dependencies = [
     "flower>=2.0",
     "pillow>=11",
     "whitenoise>=6.12.0",
-    "sentry-sdk[celery,django]>=2.30",
+    "sentry-sdk[celery,django]>=2.30,<3",  # 3.0 removed send_default_pii and event_scrubber (see core/error_tracking.py)
 ]
 
 [dependency-groups]

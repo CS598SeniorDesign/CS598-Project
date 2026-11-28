@@ -455,34 +455,17 @@ LOGGING = {
     },
 }
 
-# Error tracking: when SENTRY_DSN is set, unhandled exceptions, ERROR log lines, failed Celery tasks and missed Celery
-# beat runs are sent to Sentry. Events carry the request_id (see core.middleware) and only the user's ID: no emails, IP
-# addresses, cookies or request bodies (send_default_pii=False).
+# Error tracking: when SENTRY_DSN is set, errors, failed Celery tasks and missed Celery beat runs are sent to Sentry,
+# without emails, IP addresses, cookies or request bodies (see core.error_tracking).
 SENTRY_DSN = env.str("SENTRY_DSN", default="")
-SENTRY_SCRUBBED_FIELDS = ["email_message", "email_messages", "message", "msg", "recipients", "from_email", "email"]
 if SENTRY_DSN:
-    import logging
+    from core.error_tracking import init_sentry
 
-    import sentry_sdk
-    from sentry_sdk.integrations.celery import CeleryIntegration
-    from sentry_sdk.integrations.django import DjangoIntegration
-    from sentry_sdk.integrations.logging import LoggingIntegration
-    from sentry_sdk.scrubber import DEFAULT_DENYLIST, EventScrubber
-
-    sentry_sdk.init(
+    init_sentry(
         dsn=SENTRY_DSN,
         environment=env.str("SENTRY_ENVIRONMENT", default="production"),
         release=env.str("SENTRY_RELEASE", default="") or None,
-        integrations=[
-            DjangoIntegration(),
-            # Reports each Celery beat schedule to Sentry Crons, which alerts when a scheduled task does not run.
-            CeleryIntegration(monitor_beat_tasks=True),
-            LoggingIntegration(level=logging.INFO, event_level=logging.ERROR),
-        ],
         traces_sample_rate=env.float("SENTRY_TRACES_SAMPLE_RATE", default=0.1),
-        send_default_pii=False,
-        # Stack-frame variables that hold an email and its recipients (users.tasks and Django's SMTP backend).
-        event_scrubber=EventScrubber(denylist=[*DEFAULT_DENYLIST, *SENTRY_SCRUBBED_FIELDS]),
     )
 
 # Monitoring: GET /metrics/ serves Prometheus metrics to callers sending "Authorization: Bearer <METRICS_TOKEN>".
