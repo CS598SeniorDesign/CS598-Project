@@ -18,7 +18,7 @@ dependencies = [
     "scikit-learn>=1.9.1",
     "scikit-surprise>=1.1.5",
     "pgvector>=0.5.1",
-    "certifi>=2026.10.18",
+    "certifi>=2026.11.20",
     "prometheus-client>=0.22",
     "celery[redis]>=5.7.0",
     "flower>=2.0",
@@ -38,7 +38,7 @@ dev = [
     "whitenoise>=6.12.0",
     "django-migration-linter>=7.0.0",
     "complexipy>=9.0.0",
-    "pyotp>=2.12.1",
+    "pyotp>=2.12.2",
 ]
 [project.optional-dependencies]
 prod = [
@@ -47,7 +47,7 @@ prod = [
 ]
 monitoring = [
     "mlflow>=3.18.0",
-    "wandb>=0.31.1",
+    "wandb>=0.31.2",
 ]
 
 [tool.ruff]
