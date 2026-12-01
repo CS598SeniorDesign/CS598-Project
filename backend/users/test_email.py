@@ -38,7 +38,7 @@ def test_serialized_message_round_trips():
     assert rebuilt.from_email == "QuestLog <noreply@questlog.test>"
     assert rebuilt.to == ["player@example.com"]
     assert rebuilt.extra_headers == {"X-Kind": "x"}
-    assert [(alt.content, alt.mimetype) for alt in rebuilt.alternatives] == [("<p>HTML body</p>", "text/html")]
+    assert [(content, mimetype) for content, mimetype in rebuilt.alternatives] == [("<p>HTML body</p>", "text/html")]
 
 
 def test_html_only_message_keeps_its_content_type():

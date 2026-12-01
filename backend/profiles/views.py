@@ -74,7 +74,7 @@ class ProfileCoverView(APIView):
         except (FileNotFoundError, OSError):
             raise Http404("Cover image could not be found.") from None
 
-        content_type = mimetypes.guess_type(profile.cover_image.name)[0] or "application/octet-stream"
+        content_type = mimetypes.guess_type(profile.cover_image.name or "")[0] or "application/octet-stream"
 
         response = FileResponse(
             image_file,

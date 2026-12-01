@@ -118,7 +118,7 @@ jobs:
 
       - name: Run mypy type check
         run: uv run mypy
-        continue-on-error: true # switch to false when backend is fully typed
+        continue-on-error: false
 
       - name: Check for model and migration drift
         run: uv run python manage.py makemigrations --check --dry-run
@@ -188,8 +188,21 @@ jobs:
           fetch-depth: 0
 
       - name: Install TruffleHog
+        # Downloads the release directly with retries (the install script gives up on a single failed request, and
+        # GitHub's release download occasionally returns transient errors), then verifies it against the checksums.
+        env:
+          TRUFFLEHOG_VERSION: 3.99.7
         run: |
-          curl -sSfL https://raw.githubusercontent.com/trufflesecurity/trufflehog/v3.99.7/scripts/install.sh | sh -s -- -b /usr/local/bin v3.99.7
+          set -euo pipefail
+          base="https://github.com/trufflesecurity/trufflehog/releases/download/v${TRUFFLEHOG_VERSION}"
+          archive="trufflehog_${TRUFFLEHOG_VERSION}_linux_amd64.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$archive" "$base/$archive"
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o checksums.txt "$base/trufflehog_${TRUFFLEHOG_VERSION}_checksums.txt"
+          grep " ${archive}\$" checksums.txt | sha256sum --check --strict
+          tar -xzf "$archive" trufflehog
+          sudo install -m 0755 trufflehog /usr/local/bin/trufflehog
+          trufflehog --version
 
       - name: Scan for secrets
         # trufflehog-exclude.txt skips uv.lock and package-lock.json: they hold only registry checksums, which some

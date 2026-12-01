@@ -4,6 +4,7 @@ import re
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import timedelta
+from typing import Any
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
@@ -34,7 +35,7 @@ PREFERENCE_FIELDS = (
 EXPLICIT_WORDS = re.compile(r"\b(fuck(?:ing|ed|s)?|shit(?:ty|s)?|bitch(?:es)?|asshole(?:s)?)\b", re.IGNORECASE)
 
 
-_REQUEST_CACHE = ContextVar("weeple_chat_request_cache", default=None)
+_REQUEST_CACHE: ContextVar[dict[Any, Any] | None] = ContextVar("weeple_chat_request_cache", default=None)
 
 
 @contextmanager
@@ -157,7 +158,8 @@ def conversation_for(user, conversation_id):
 def open_conversation(user, recipient_id):
     lock_users(user.pk, recipient_id)
     recipient = get_user_model().objects.filter(pk=recipient_id, is_active=True, deleted_at__isnull=True).first()
-    if not can_send(user, recipient):
+    # can_send already rejects a missing recipient; the explicit None check lets type checkers see that too.
+    if recipient is None or not can_send(user, recipient):
         raise PermissionDenied(
             "Messaging is unavailable for this player. Check friendship, privacy or blocking settings."
         )
