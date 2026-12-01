@@ -118,7 +118,7 @@ jobs:
 
       - name: Run mypy type check
         run: uv run mypy
-        continue-on-error: true # switch to false when backend is fully typed
+        continue-on-error: false
 
       - name: Check for model and migration drift
         run: uv run python manage.py makemigrations --check --dry-run
