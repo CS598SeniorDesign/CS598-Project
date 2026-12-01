@@ -403,7 +403,9 @@ class TestTagListEndpoint:
         assert friend_client.get(TAGS_URL).data == []
 
 
-def test_the_seeded_demonstration_login_holds_every_tag():
+def test_the_seeded_demonstration_login_holds_every_tag(settings):
+    # seed refuses to run unless DEBUG is on, and CI runs with DEBUG=False.
+    settings.DEBUG = True
     call_command("seed", stdout=StringIO())
 
     demonstration_user = get_user_model().objects.get(email=DEMONSTRATION_USER_EMAIL)
