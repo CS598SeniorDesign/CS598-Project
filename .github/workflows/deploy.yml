@@ -1,0 +1,304 @@
+name: Deploy
+
+# Deploys QuestLog to production. Nothing else deploys: code is promoted main -> qa -> production through pull
+# requests, and only a push to the production branch (or a manual run on it) starts this workflow.
+#
+#   1. plan       Refuses to run on any branch but production, and works out the commit and image tag.
+#   2. promotion  The production commit's code (its git tree) must be identical to a commit on qa whose CI passed,
+#                 and to a commit on main whose CI passed. Code that skipped main or qa, or was changed on the way
+#                 (e.g. a commit made directly on production), is refused.
+#   3. ci         The full CI workflow runs on the production commit.
+#   4. build      Images are built and pushed to GitHub Container Registry, tagged sha-<commit>.
+#   5. deploy     Waits for a required reviewer to approve the "production" environment, then deploys over SSH.
+#                 scripts/deploy.sh rolls back automatically if the new release is unhealthy.
+#
+# Run it by hand (Actions > Deploy > Run workflow, branch: production) to redeploy, or to roll back by entering an
+# earlier image tag. A rollback tag must be a commit or release tag from production's history, and still needs
+# approval. Setup (server, secrets, approvals, branch rules) is described in docs/DEPLOYMENT.md.
+
+on:
+  push:
+    branches: [production]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: >-
+          Earlier image tag to roll back to, e.g. sha-1a2b3c4d5e6f or v1.0.0-RELEASE (leave empty to build and deploy
+          the head of production)
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      tag: ${{ steps.plan.outputs.tag }}
+      build: ${{ steps.plan.outputs.build }}
+      backend_image: ${{ steps.plan.outputs.backend_image }}
+      frontend_image: ${{ steps.plan.outputs.frontend_image }}
+    steps:
+      - name: Only the production branch deploys
+        if: github.ref != 'refs/heads/production'
+        run: |
+          echo "::error::Deployments run only from the production branch, not $GITHUB_REF_NAME."
+          exit 1
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Work out what to deploy
+        id: plan
+        env:
+          INPUT_TAG: ${{ inputs.image_tag }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -eu
+          if [ -n "${INPUT_TAG:-}" ]; then
+            # Rollback: deploy an image that was already built, as long as its commit is in production's history.
+            case "$INPUT_TAG" in
+              sha-*) sha=$(git rev-parse --verify --quiet "${INPUT_TAG#sha-}^{commit}") || sha="" ;;
+              v*) sha=$(git rev-parse --verify --quiet "refs/tags/$INPUT_TAG^{commit}") || sha="" ;;
+              *) sha="" ;;
+            esac
+            if [ -z "$sha" ]; then
+              echo "::error::$INPUT_TAG is not a sha-<commit> or v* tag of this repository."
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor "$sha" origin/production; then
+              echo "::error::$INPUT_TAG ($sha) was never on the production branch, so it cannot be deployed."
+              exit 1
+            fi
+            tag="$INPUT_TAG"
+            build=false
+          else
+            sha="$GITHUB_SHA"
+            tag="sha-$(echo "$sha" | cut -c1-12)"
+            build=true
+          fi
+          owner=$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')
+          {
+            echo "sha=$sha"
+            echo "tag=$tag"
+            echo "build=$build"
+            echo "backend_image=ghcr.io/$owner/questlog-backend"
+            echo "frontend_image=ghcr.io/$owner/questlog-frontend"
+          } >> "$GITHUB_OUTPUT"
+          echo "Deploying $tag ($sha) to production (build: $build)" >> "$GITHUB_STEP_SUMMARY"
+
+  promotion:
+    name: Check the code went through main and qa
+    needs: plan
+    # Rollbacks deploy a release that passed this check when it was first deployed.
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Find the same code on qa and main, with passing CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          set -eu
+          # Compare code (trees), not commits: merging qa into production creates a merge commit that is not on qa, but
+          # its code is identical to qa's if nothing else was changed.
+          tree=$(git rev-parse "$SHA^{tree}")
+
+          # Print the newest commit on a branch with exactly this code whose CI run (on a push to that branch) passed.
+          promoted_commit() {
+            for commit in $(git log --format='%H %T' "origin/$1" | awk -v t="$tree" '$2 == t { print $1 }'); do
+              passed=$(gh run list --workflow ci.yml --branch "$1" --commit "$commit" --event push --status success \
+                --json databaseId --jq length)
+              if [ "$passed" -gt 0 ]; then
+                echo "$commit"
+                return 0
+              fi
+            done
+            return 1
+          }
+
+          if ! qa=$(promoted_commit qa); then
+            echo "::error::This code was never on qa with passing CI. Merge main into qa, let CI pass, then merge qa into production."
+            exit 1
+          fi
+          if ! main=$(promoted_commit main); then
+            echo "::error::This code was never on main with passing CI. Changes must reach main first, then qa, then production."
+            exit 1
+          fi
+          {
+            echo "Promotion check passed:"
+            echo "- main: \`$main\`"
+            echo "- qa: \`$qa\`"
+            echo "- production: \`$SHA\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  ci:
+    name: CI
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      issues: write
+
+  build:
+    name: Build and push images
+    needs: [plan, promotion, ci]
+    # The free Oracle Cloud servers are ARM (linux/arm64). On a standard runner the arm64 image is built with QEMU
+    # emulation, which is slow but free. If the repository is public, set the repository variable BUILD_RUNNER to
+    # ubuntu-24.04-arm to build natively. IMAGE_PLATFORMS can add linux/amd64 for x86 servers.
+    runs-on: ${{ vars.BUILD_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push backend
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          target: production
+          platforms: ${{ vars.IMAGE_PLATFORMS || 'linux/arm64' }}
+          build-args: |
+            GIT_SHA=${{ needs.plan.outputs.sha }}
+          tags: ${{ needs.plan.outputs.backend_image }}:${{ needs.plan.outputs.tag }}
+          labels: org.opencontainers.image.revision=${{ needs.plan.outputs.sha }}
+          push: true
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+
+      - name: Build and push frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          target: runner
+          platforms: ${{ vars.IMAGE_PLATFORMS || 'linux/arm64' }}
+          build-args: |
+            INTERNAL_API_URL=http://backend:8000
+          tags: ${{ needs.plan.outputs.frontend_image }}:${{ needs.plan.outputs.tag }}
+          labels: org.opencontainers.image.revision=${{ needs.plan.outputs.sha }}
+          push: true
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,scope=frontend,mode=max
+
+  deploy:
+    name: Deploy to production
+    needs: [plan, build]
+    # A new release needs the build (and so the promotion check and CI) to have passed; a rollback skips the build.
+    if: >-
+      always() && needs.plan.result == 'success' &&
+      (needs.build.result == 'success' ||
+       (needs.build.result == 'skipped' && needs.plan.outputs.build == 'false'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Required reviewers on the "production" environment pause the run here until someone approves.
+    environment:
+      name: production
+      url: https://${{ vars.APP_DOMAIN }}
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/questlog' }}
+      APP_DOMAIN: ${{ vars.APP_DOMAIN }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      # Optional; the Sentry release step is skipped without it.
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+    steps:
+      - name: Check the environment is configured
+        run: |
+          if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_USER" ] || [ -z "$APP_DOMAIN" ]; then
+            echo "::error::The production environment is missing DEPLOY_HOST, DEPLOY_USER or APP_DOMAIN (see "Where configuration lives" in docs/DEPLOYMENT.md)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          sparse-checkout: deploy
+
+      - name: Set up SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          # Pinned host key: the connection fails rather than trusting an unknown server.
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host deploy-target\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy_key\n  IdentitiesOnly yes\n' \
+            "$DEPLOY_HOST" "$DEPLOY_USER" > ~/.ssh/config
+
+      - name: Copy deployment files
+        run: |
+          ssh deploy-target "mkdir -p '$DEPLOY_PATH/scripts'"
+          scp deploy/docker-compose.prod.yml deploy/Caddyfile deploy/.env.production.example "deploy-target:$DEPLOY_PATH/"
+          scp deploy/scripts/*.sh "deploy-target:$DEPLOY_PATH/scripts/"
+          ssh deploy-target "chmod +x '$DEPLOY_PATH'/scripts/*.sh"
+
+      - name: Deploy on the server
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REGISTRY_USER: ${{ github.actor }}
+        run: |
+          # Log the server in with this run's short-lived token so it can pull private images, then log out again.
+          printf '%s' "$REGISTRY_TOKEN" | ssh deploy-target "docker login ghcr.io -u '$REGISTRY_USER' --password-stdin"
+          status=0
+          ssh deploy-target "'$DEPLOY_PATH/scripts/deploy.sh' '$TAG'" || status=$?
+          ssh deploy-target "docker logout ghcr.io" || true
+          exit $status
+
+      - name: Check the site from outside
+        run: |
+          for attempt in $(seq 1 20); do
+            if curl -fsS --max-time 10 "https://$APP_DOMAIN/health/" > /dev/null; then
+              echo "https://$APP_DOMAIN is up." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 6
+          done
+          echo "https://$APP_DOMAIN/health/ did not respond." >&2
+          exit 1
+
+      - name: Tell Sentry about the release
+        if: env.SENTRY_AUTH_TOKEN != ''
+        uses: getsentry/action-release@v3
+        env:
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+        with:
+          environment: production
+          release: ${{ needs.plan.outputs.sha }}
+          set_commits: skip

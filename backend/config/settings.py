@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
+import importlib.util
 import os
 from pathlib import Path
 
@@ -80,7 +81,6 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "django.contrib.postgres",
-    "django_migration_linter",
     "django.contrib.sites",
     "rest_framework",
     # django-allauth (Authentication extension and MFA)
@@ -100,7 +100,15 @@ INSTALLED_APPS = [
     "community",
 ]
 
+# django-migration-linter is a development tool (`manage.py lintmigrations` in CI), so the production image does not
+# include it. Register it only where it is installed.
+if importlib.util.find_spec("django_migration_linter") is not None:
+    INSTALLED_APPS.append("django_migration_linter")
+
 SITE_ID = 1
+# Shown in account email subjects. `manage.py sync_site` (run by entrypoint.sh) applies it, with the domain taken from
+# FRONTEND_URL.
+SITE_NAME = env.str("SITE_NAME", default="QuestLog")
 
 AUTH_USER_MODEL = "users.User"
 
@@ -203,6 +211,9 @@ CELERY_RESULT_EXPIRES = 60 * 60 * 24
 CELERY_WORKER_HIJACK_ROOT_LOGGER = False
 CELERY_WORKER_SEND_TASK_EVENTS = True  # lets Flower show task progress
 CELERY_TASK_SEND_SENT_EVENT = True
+# Account emails (users.tasks.send_email) have their own queue, so they are not held up behind long imports or model
+# training. Production runs a dedicated email worker for it; in development the single worker serves both queues.
+CELERY_TASK_ROUTES = {"users.tasks.send_email": {"queue": "email"}}
 # Run tasks inline instead of queueing them, for working without a worker (e.g. running the backend outside Docker).
 CELERY_TASK_ALWAYS_EAGER = env.bool("CELERY_TASK_ALWAYS_EAGER", default=False)
 # In eager mode, still save results so status endpoints (e.g. GET /plays/sync/<task_id>/) work.
@@ -290,6 +301,8 @@ ACCOUNT_USER_MODEL_USERNAME_FIELD = None
 ACCOUNT_EMAIL_CONFIRMATION_EXPIRE_DAYS = 3
 ACCOUNT_LOGIN_METHODS = {"email"}
 ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*"]
+# Queues verification and password-reset emails for the Celery email worker (see users/tasks.py).
+ACCOUNT_ADAPTER = "users.adapter.AccountAdapter"
 
 HEADLESS_ONLY = True
 HEADLESS_CLIENTS = ("browser",)  # drops the app/token endpoints
@@ -318,6 +331,8 @@ if SMTP_HOST:
                 "use_tls": env.bool("SMTP_USE_TLS", default=True),
                 "username": env.str("SMTP_USER", default=""),
                 "password": env.str("SMTP_PASSWORD", default=""),
+                # Without a timeout, an unresponsive relay would hold a worker (or a request) indefinitely.
+                "timeout": env.int("SMTP_TIMEOUT", default=15),
             },
         },
     }
@@ -326,6 +341,10 @@ else:
     MAILERS = {"default": {"BACKEND": "core.email_backends.ReadableConsoleEmailBackend"}}
 
 DEFAULT_FROM_EMAIL = env.str("DEFAULT_FROM_EMAIL", default="QuestLog <noreply@localhost>")
+SERVER_EMAIL = DEFAULT_FROM_EMAIL
+# Send account emails from a Celery worker rather than inside the request. On by default when SMTP is configured, so
+# in development (console backend) the verification link still appears in the backend's own log.
+EMAIL_SEND_ASYNC = env.bool("EMAIL_SEND_ASYNC", default=bool(SMTP_HOST))
 # Internationalization
 # https://docs.djangoproject.com/en/6.0/topics/i18n/
 
@@ -440,6 +459,19 @@ LOGGING = {
         "django.server": {"handlers": ["console"], "level": "ERROR", "propagate": False},
     },
 }
+
+# Error tracking: when SENTRY_DSN is set, errors, failed Celery tasks and missed Celery beat runs are sent to Sentry,
+# without emails, IP addresses, cookies or request bodies (see core.error_tracking).
+SENTRY_DSN = env.str("SENTRY_DSN", default="")
+if SENTRY_DSN:
+    from core.error_tracking import init_sentry
+
+    init_sentry(
+        dsn=SENTRY_DSN,
+        environment=env.str("SENTRY_ENVIRONMENT", default="production"),
+        release=env.str("SENTRY_RELEASE", default="") or None,
+        traces_sample_rate=env.float("SENTRY_TRACES_SAMPLE_RATE", default=0.1),
+    )
 
 # Monitoring: GET /metrics/ serves Prometheus metrics to callers sending "Authorization: Bearer <METRICS_TOKEN>".
 # Leave unset to disable the endpoint.

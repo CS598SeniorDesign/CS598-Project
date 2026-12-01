@@ -34,5 +34,8 @@ htmlcov/
 # Static files collected locally (rebuilt inside the image anyway)
 staticfiles/
 
+# Files users uploaded in development (production keeps its own in the media_data volume)
+media/
+
 # Logs
 *.log

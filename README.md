@@ -4,14 +4,23 @@ QuestLog is a web-based platform designed to help board game enthusiasts manage 
 
 ## Table of Contents
 
-- [Architecture Overview](#architecture-overview)
-- [Repository Structure](#repository-structure)
-- [Getting Started](#getting-started)
-- [Running Tests & Linting](#running-tests--linting)
-- [Running E2E and Accessibility Checks](#running-e2e-and-accessibility-checks)
-- [Running Performance Benchmarks](#running-performance-benchmarks)
-- [Production Builds](#production-builds)
-- [Further Documentation](#further-documentation)
+- [QuestLog](#questlog)
+  - [Table of Contents](#table-of-contents)
+  - [Architecture Overview](#architecture-overview)
+  - [Repository Structure](#repository-structure)
+  - [Getting Started](#getting-started)
+    - [Environment Variables](#environment-variables)
+    - [Feature Flags](#feature-flags)
+    - [Running with Docker Compose](#running-with-docker-compose)
+    - [Accessing Services](#accessing-services)
+    - [Running real frontend E2E tests](#running-real-frontend-e2e-tests)
+    - [Running E2E and Accessibility Checks](#running-e2e-and-accessibility-checks)
+  - [Frontend environment variables](#frontend-environment-variables)
+  - [Health Checks](#health-checks)
+  - [Running Tests \& Linting](#running-tests--linting)
+  - [Running Performance Benchmarks](#running-performance-benchmarks)
+  - [Production Builds](#production-builds)
+  - [Further Documentation](#further-documentation)
 
 ## Architecture Overview
 

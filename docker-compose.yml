@@ -86,7 +86,8 @@ services:
       dockerfile: Dockerfile
       target: dev
     container_name: questlog-celery-worker
-    command: ["celery", "-A", "config", "worker", "--loglevel=INFO", "--concurrency=2"]
+    # One worker serves both queues in development; production runs a separate email worker (deploy/).
+    command: ["celery", "-A", "config", "worker", "--loglevel=INFO", "--concurrency=2", "--queues=celery,email"]
     env_file:
       - ${DOCKER_ENV_FILE:-.env}
     environment:

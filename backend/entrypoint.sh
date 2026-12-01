@@ -28,6 +28,8 @@ fi
 if [ "${RUN_MIGRATIONS:-true}" = "true" ]; then
   echo "Applying database migrations..."
   python manage.py migrate --noinput
+  # Site name and domain used in verification and password-reset emails (from SITE_NAME and FRONTEND_URL).
+  python manage.py sync_site
 fi
 
 echo "Starting application..."
