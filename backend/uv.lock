@@ -440,7 +440,7 @@ requires-dist = [
     { name = "certifi", specifier = ">=2026.10.18" },
     { name = "defusedxml", specifier = ">=0.7.1" },
     { name = "django", extras = ["argon2"], specifier = ">=6.1.3" },
-    { name = "django-allauth", extras = ["headless", "headless-spec"], specifier = ">=65.22.1" },
+    { name = "django-allauth", extras = ["headless", "headless-spec"], specifier = ">=65.23.0" },
     { name = "django-cors-headers", specifier = ">=4.9.0" },
     { name = "django-environ", specifier = ">=0.14.0" },
     { name = "django-redis", specifier = ">=7.0.0" },
