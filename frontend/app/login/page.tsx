@@ -48,6 +48,11 @@ function getLoginErrorMessage(status: number): string {
   return "Something went wrong. Please try again.";
 }
 
+// django-allauth accepts either a 6-digit TOTP code or one of the user's
+// 8-digit recovery codes (MFA_RECOVERY_CODE_DIGITS defaults to 8) at this step.
+const MFA_RECOVERY_CODE_LENGTH = 8;
+const MFA_CODE_PATTERN = "[0-9]{6}|[0-9]{8}";
+
 function getLoginDestination(): string {
   const searchParams = new URLSearchParams(window.location.search);
 
@@ -253,7 +258,9 @@ export default function LoginPage() {
 
         {requiresMfaCode && (
           <p className="text-muted mb-6">
-            Enter the code from your authenticator app to finish signing in.
+            Enter the 6-digit code from your authenticator app to finish signing
+            in. Lost your device? Enter one of your 8-digit recovery codes
+            instead.
           </p>
         )}
 
@@ -267,15 +274,20 @@ export default function LoginPage() {
               type="text"
               inputMode="numeric"
               autoComplete="one-time-code"
-              aria-label="Authenticator code"
-              placeholder="6-digit authenticator code"
+              aria-label="Authenticator or recovery code"
+              placeholder="Authenticator or recovery code"
               value={mfaCode}
               onChange={(event) =>
-                setMfaCode(event.target.value.replace(/\D/g, "").slice(0, 6))
+                setMfaCode(
+                  event.target.value
+                    .replace(/\D/g, "")
+                    .slice(0, MFA_RECOVERY_CODE_LENGTH),
+                )
               }
               className="rounded-lg border border-border bg-input p-3 text-foreground placeholder:text-muted outline-none focus:border-indigo-500 disabled:opacity-60"
-              maxLength={6}
-              pattern="[0-9]{6}"
+              maxLength={MFA_RECOVERY_CODE_LENGTH}
+              pattern={MFA_CODE_PATTERN}
+              title="A 6-digit authenticator code or an 8-digit recovery code"
               required
               disabled={isLoading}
             />

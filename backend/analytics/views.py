@@ -18,6 +18,7 @@ from analytics.serializers import (
     RelationshipTagQuerySerializer,
 )
 from analytics.services import PlayerStatisticsService
+from core.feature_flags import FeatureFlagPermission
 
 if TYPE_CHECKING:
     from users.models import User
@@ -29,7 +30,8 @@ class PlayerSummaryView(APIView):
     and plays per month for the last year.
     """
 
-    permission_classes = [IsAuthenticated]
+    feature_flag = "ANALYTICS"
+    permission_classes = [FeatureFlagPermission, IsAuthenticated]
 
     def get(self, request):
         """
@@ -52,7 +54,8 @@ class HeadToHeadView(APIView):
     Available for players the user can find in the player search or has played with; anyone else is not found.
     """
 
-    permission_classes = [IsAuthenticated]
+    feature_flag = "ANALYTICS"
+    permission_classes = [FeatureFlagPermission, IsAuthenticated]
 
     def get(self, request, user_id):
         """
@@ -81,7 +84,8 @@ class GroupStatisticsView(APIView):
     Groups are private to their members, so anyone else is told the group does not exist.
     """
 
-    permission_classes = [IsAuthenticated]
+    feature_flag = "ANALYTICS"
+    permission_classes = [FeatureFlagPermission, IsAuthenticated]
 
     def get(self, request, group_id):
         """
@@ -107,7 +111,8 @@ class RelationshipTagListView(APIView):
     limits the list to one friend.
     """
 
-    permission_classes = [IsAuthenticated]
+    feature_flag = "ANALYTICS"
+    permission_classes = [FeatureFlagPermission, IsAuthenticated]
 
     def get(self, request):
         """

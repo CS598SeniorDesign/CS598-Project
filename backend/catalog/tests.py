@@ -22,11 +22,6 @@ def detail_url(bgg_id: int) -> str:
     return reverse("game-detail", kwargs={"bgg_id": bgg_id})
 
 
-class CatalogSmokeTest(TestCase):
-    def test_django_test_environment_loads(self):
-        self.assertTrue(self.client)
-
-
 class BoardGameXMLParsingTest(TestCase):
     @staticmethod
     def thing_xml(average_weight: str) -> str:

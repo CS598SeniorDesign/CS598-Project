@@ -16,6 +16,7 @@ from rest_framework.views import APIView
 
 from catalog.models import BoardGame, Category, Mechanic
 from catalog.serializers import BoardGameListSerializer
+from core.feature_flags import FeatureFlagPermission
 from core.mixins import OwnedQuerysetMixin
 from core.permissions import IsOwnerOrModerator
 from core.throttles import RecommendationRateThrottle
@@ -44,7 +45,8 @@ class RecommendationListView(APIView):
     not enough data yet, the response falls back to a basic strategy and says why in `fallback_reason`.
     """
 
-    permission_classes = [IsAuthenticated]
+    feature_flag = "RECOMMENDATIONS"
+    permission_classes = [FeatureFlagPermission, IsAuthenticated]
     throttle_classes = [UserRateThrottle, RecommendationRateThrottle]
 
     def get(self, request):
@@ -93,7 +95,8 @@ class RecommendationOptionsView(APIView):
     choices, and the categories and mechanics available for the onboarding form.
     """
 
-    permission_classes = [IsAuthenticated]
+    feature_flag = "RECOMMENDATIONS"
+    permission_classes = [FeatureFlagPermission, IsAuthenticated]
 
     def get(self, request):
         return Response(
@@ -138,7 +141,8 @@ class RecommendationProfileView(generics.RetrieveUpdateAPIView):
     """
 
     serializer_class = RecommendationProfileSerializer
-    permission_classes = [IsAuthenticated]
+    feature_flag = "RECOMMENDATIONS"
+    permission_classes = [FeatureFlagPermission, IsAuthenticated]
     http_method_names = ["get", "patch", "head", "options"]
 
     def get_object(self):
@@ -169,7 +173,8 @@ class RecommendationFeedbackViewSet(
 
     queryset = RecommendationFeedback.objects.select_related("game").order_by("-updated_at")
     serializer_class = RecommendationFeedbackSerializer
-    permission_classes = [IsAuthenticated, IsOwnerOrModerator]
+    feature_flag = "RECOMMENDATIONS"
+    permission_classes = [FeatureFlagPermission, IsAuthenticated, IsOwnerOrModerator]
     moderators_see_all = False
     lookup_field = "game__bgg_id"
     lookup_url_kwarg = "bgg_id"

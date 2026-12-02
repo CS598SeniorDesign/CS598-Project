@@ -598,11 +598,130 @@ The AI found a .env error and replaced the reference to the original hardcoded .
 
 ---
 
+## Entry 19: Prototype 3 — CI Pipeline Fixes
+
+* **Date:** December 1, 2026
+* **Team Member:** Jennifer Isobe (`@jisobe`)
+* **Tool Used:** Claude Opus 5.5 (Claude Code in VS Code)
+* **Associated Git Issue:** Closes `#268`
+* **Associated Feature Branch:** `fix/backend-lint`
+
+### Exact Prompt Submitted:
+
+> "I am getting an error in the ci pipeline for the following [pasted pytest output showing `test_the_seeded_group_has_game_nights_to_show` and `test_the_seeded_demonstration_login_holds_every_tag` failing with `CommandError: seed deletes every user and game, so it only runs with DEBUG=True (development).`] why are these occuring? update the backend files to be in compliance with mypy and determine if any tufflehog secret scna failures exist."
+
+### AI Output Summary & Code Generated:
+
+* Traced the seed-test failures to two PRs merged after the branch was cut: #254 added tests that call the `seed` command, and #256 made `seed` refuse to run unless `DEBUG` is on. CI runs with `DEBUG=False`. AI kept the safety check and changed the two tests to turn `DEBUG` on with pytest-django's `settings` fixture.
+* Fixed all 39 with type-only changes: declared `client: APIClient` on the chat test class (32 errors), typed the chat request-cache `ContextVar`, added an explicit missing-recipient check in `open_conversation`, stored the locked user in `tracking/tasks.py` in its own variable, and fixed three smaller errors in `profiles/views.py`, `chat_views.py` and `users/test_email.py`.
+* Identified the TruffleHog failure as a transient GitHub download error in the install step (the scan never ran). Replaced the install script with a direct download of the pinned v3.99.7 release that retries up to 5 times and verifies the archive against the release's published checksums.
+
+### Human Review, Refactoring & Modifications Made:
+
+* Chose to fix the seed tests rather than remove the `DEBUG` safety check on the `seed` command.
+* Asked AI to confirm the mypy fixes would not change behavior before applying them.
+* Reviewed and committed the changes in three commits: `e5248a5` (seed tests), `7e26408` (mypy) and `d368c52` (TruffleHog install) ensuring no breaking changes made
+
+### Verification & Testing Method:
+
+* Ruff lint, Ruff format, complexipy and mypy (0 errors, down from 39) run locally with CI's environment variables.
+* Downloaded the TruffleHog release with the new commands and confirmed the checksum matched and the archive contained the binary; validated the workflow YAML.
+* Frontend ESLint, TypeScript, Prettier and Jest passed locally.
+* Backend tests need Postgres with pgvector passed locally.
+
+---
+
+## Entry 20: Prototype 3 — README Accuracy Review
+
+* **Date:** December 2, 2026
+* **Team Member:** Jennifer Isobe (`@jisobe`)
+* **Tool Used:** Claude Opus 5.5 (Claude Code in VS Code)
+* **Associated Git Issue:** Closes `#209, #210, #211`
+* **Associated Feature Branch:** `feature/address-feedback`
+
+### Exact Prompt Submitted:
+
+> "Review the frontend, backend, and project level readmes. Make suggestions on how to fix/update them based on the project files. update the ai log for this query. do not add anything"
+
+### AI Output Summary & Code Generated:
+
+* Read `README.md`, `backend/README.md` and `frontend/README.md` and checked their commands, file lists, environment variables and descriptions against the project files (`docker-compose.yml`, both Dockerfiles, `backend/entrypoint.sh`, the `.env.example` files, `frontend/package.json`, `frontend/next.config.ts`, URL configurations, `.github/workflows/ci.yml` and `docs/`).
+* Produced a list of suggested fixes. No README was edited. The highest-priority findings were commands that fail as written:
+  * The root README tells developers to copy `backend/.env.example`, which does not exist. The backend reads the root `.env.example` copied to `backend/.env`.
+  * The root README's `docker build --target production ./frontend` fails because the frontend Dockerfile's final stage is named `runner`, not `production`.
+* Other findings:
+  * The frontend README documents environment variables the frontend never reads (`NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_APP_NAME`, `SECURE_COOKIES`, `ACCESS_TOKEN_MAX_AGE`, `REFRESH_TOKEN_MAX_AGE`); the browser calls relative `/api` and `/_allauth` paths that `next.config.ts` proxies to `INTERNAL_API_URL`.
+  * The frontend README's testing section describes only the original AvatarPicker test (there are now 19 test files) and does not list the `format`, `test:coverage`, `e2e` or `a11y` scripts. It also has broken Markdown headings and several typos.
+  * The backend README's file structure omits the `analytics` and `users` apps, and there is no documentation of the analytics or chat APIs.
+  * The backend README's migration lint command leaves out two of the apps CI checks.
+  * The backend README doesn't say that `seed` needs `DEBUG=True`, or that mypy and pytest need a `backend/.env` and Postgres with pgvector.
+  * The project README's repository structure and Further Documentation sections leave out `docs/`, `deploy/`, `bruno/`, `monitoring/`, `performance/`, `ONBOARDING.md` and `docs/DEPLOYMENT.md`. It also has two overlapping E2E sections, PowerShell-only benchmark commands, and feature-flag wording that no longer matches the production configuration.
+* Also noted two committed `.backup` files in `frontend/components/games/`, and that CI uses Node 24 while the frontend Dockerfile uses Node 26.
+
+### Human Review, Refactoring & Modifications Made:
+
+* Requested suggestions only; the README changes are left for the team to review and apply.
+* Asked that nothing be staged.
+
+### Verification & Testing Method:
+
+* Each finding was checked against the repository: file existence, Dockerfile stage names, `package.json` scripts, a search of `frontend/` for each documented environment variable, the URL configurations for the analytics and chat routes, and the CI workflow's job names and commands.
+* Documentation review only; no code was changed, so no tests were run.
+
+---
+
+## Entry 21: Prototype 3 — README and Onboarding Guide Rewrite
+
+* **Date:** December 2, 2026
+* **Team Member:** Jennifer Isobe (`@jisobe`)
+* **Tool Used:** Claude Opus 5.5 (Claude Code in VS Code)
+* **Associated Git Issue:** `#209, #210, #211`
+* **Associated Feature Branch:** `feature/address-feedback`
+
+### Exact Prompt Submitted:
+
+> "update each of the readmes and onboarding file. ensure each has at minimum a working table of contents, file structure/layout section, workflow diagram, usage, and contribution guide."
+
+### AI Output Summary & Code Generated:
+
+* Rewrote `README.md`, `backend/README.md` and `frontend/README.md`. Each now has a table of contents, a file structure section, a Mermaid workflow diagram, usage instructions and a contribution guide:
+  * Project: system diagram plus a development and deployment workflow diagram.
+  * Backend: request-flow diagram.
+  * Frontend: sequence diagram of how pages reach the API through the Next.js proxy.
+* Applied the fixes from the README accuracy review (Entry 20):
+  * Corrected the env file setup: there is no `backend/.env.example`.
+  * Fixed the frontend production build target (`runner`) and explained that `INTERNAL_API_URL` is fixed at build time.
+  * Documented only the frontend environment variables the app reads.
+  * Added the analytics and chat API references and the missing apps in the backend file structure.
+  * Matched the `lintmigrations` app list to CI, and documented that `seed` needs `DEBUG=True` and that tests need `backend/.env` and pgvector.
+  * Listed every top-level folder and document.
+  * Merged the duplicate E2E sections and added macOS/Linux benchmark commands.
+  * Brought the feature-flag text in line with the production configuration.
+* Updated `ONBOARDING.md`:
+  * Corrected the prerequisites (Node 24; there is no `.nvmrc`), the setup steps, the services started, the repository tree, the environment variable notes, the branch promotion path (`main` → `qa` → `production`) and the CI/CD table (`deploy.yml`, `release-image.yml`).
+  * Added demo-data and verification steps, a design-pattern table pointing to real modules, a "where does my change go" diagram, a workflow diagram, commit examples, and a first-week checklist.
+* Wrote the contribution guide from the repository's actual rules: CI branch triggers, `commitlint.config.js` types, scopes and length limits, the 85% coverage gate, migration checks and the AI usage log requirement.
+
+### Human Review, Refactoring & Modifications Made:
+
+* Requested the rewrite and the minimum sections each README must contain.
+* Asked that nothing be staged or committed, so the changes can be reviewed before committing.
+* Reviewed changes to verify accuracy.
+
+### Verification & Testing Method:
+
+* Checked the documented facts against the project files: Dockerfile stages, `docker-compose.yml` services and environment blocks, `entrypoint.sh`, the `seed` command (demo login and superuser variables), `next.config.ts` rewrites, `package.json` scripts, URL configurations, view code for the chat and analytics endpoints, `commitlint.config.js`, the CI and deploy workflows, and `pyproject.toml`.
+* Checked every table-of-contents anchor and relative link in the four files resolves.
+* `frontend/README.md` passes the frontend's Prettier check (`npm run format:check`).
+* The Mermaid diagrams checked through GitHub UI
+
+---
+
 ## Audit Certification
 
 I certify as Team Lead that all entries above accurately represent AI usage within this project phase, all prompts have been recorded, and all code has been validated by human review and automated testing.
 
-**Sydney Epke:** *[Testing Lead]* — **Date:** [11/03/26]
-**Supriya Gurung:** *[Frontend Lead]* — **Date:** [11/03/26]
-**Jennifer Isobe:** *[Backend Lead]* — **Date:** [12/01/26]
-**Brandon Nguyen:** *[Backend Lead]* — **Date:** [11/03/26]
+* **Sydney Epke:** *[Testing Lead]* — **Date:** [11/03/26]
+* **Supriya Gurung:** *[Frontend Lead]* — **Date:**
+* **Jennifer Isobe:** *[Backend Lead]* — **Date:** [12/02/26]
+* **Brandon Nguyen:** *[Backend Lead]* — **Date:**
