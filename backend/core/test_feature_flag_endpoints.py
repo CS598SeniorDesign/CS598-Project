@@ -50,8 +50,12 @@ def endpoint_id(endpoint) -> str:
 
 @pytest.fixture(autouse=True)
 def local_memory_cache(settings):
-    # The BGG sync endpoints are throttled, and throttling counts requests in the cache.
-    settings.CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+    # The BGG sync endpoints are throttled, and throttling counts requests in the cache. Sessions use their own
+    # "sessions" cache (SESSION_CACHE_ALIAS), so it has to be replaced too.
+    settings.CACHES = {
+        "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
+        "sessions": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
+    }
     cache.clear()
 
 
