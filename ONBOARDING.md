@@ -1,193 +1,340 @@
 # QuestLog Developer Onboarding Guide
 
-Welcome to QuestLog! This guide gets a new contributor from a fresh clone to a running local stack, and orients you to how the codebase and team workflow are organized. It satisfies the Prototype 1 requirement for a developer onboarding guide covering system folders and OOP design patterns.
+Welcome to QuestLog! This guide takes a new contributor from a fresh clone to a running local stack, shows where code
+lives and which design patterns it follows, and walks through the team workflow up to a merged pull request. It
+satisfies the Prototype 1 requirement for a developer onboarding guide covering system folders and OOP design patterns.
 
-For deeper background — architecture decisions, sprint history, meeting notes — see the team's [Confluence space](https://cs598spring2026.atlassian.net/wiki/spaces/SD/overview). This document intentionally stays lean; Confluence is the source of truth for anything narrative or historical, this file is the source of truth for "how do I get running and where does code go."
+For background such as architecture decisions, sprint history and meeting notes, see the team's
+[Confluence space](https://cs598spring2026.atlassian.net/wiki/spaces/SD/overview). Confluence is the source of truth for
+anything narrative or historical; this file is the source of truth for "how do I get running and where does code go."
+
+## Contents
+
+1. [Prerequisites](#1-prerequisites)
+2. [Clone and First-Time Setup](#2-clone-and-first-time-setup)
+3. [Repository Structure](#3-repository-structure)
+4. [OOP Design Patterns and Code Conventions](#4-oop-design-patterns-and-code-conventions)
+5. [Environment Variables](#5-environment-variables)
+6. [Everyday Workflow](#6-everyday-workflow)
+7. [CI/CD Pipeline at a Glance](#7-cicd-pipeline-at-a-glance)
+8. [First-Week Checklist](#8-first-week-checklist)
+9. [Where to Go Next](#9-where-to-go-next)
+10. [Getting Help](#10-getting-help)
 
 ---
 
 ## 1. Prerequisites
 
-Install these before cloning:
-
 | Tool | Version | Notes |
 | --- | --- | --- |
-| Docker & Docker Compose | Latest stable | Required for single-command local orchestration |
-| Node.js | 22 (Active LTS) | Match the version pinned in `.nvmrc` / `package.json` engines |
-| Python | 3.12 | Only needed if you run backend tooling outside Docker |
-| `uv` | Latest | Backend dependency manager — [install docs](https://docs.astral.sh/uv/getting-started/installation/) |
-| Git | Latest | — |
+| Docker Desktop (or Docker Engine + Compose) | Current stable | Runs the whole local stack and the E2E tests |
+| Node.js | 24 | The version CI uses. Needed for the root commit hooks and for frontend tooling outside Docker |
+| Python | 3.12 | Pinned in `backend/.python-version`; only needed to run backend tooling outside Docker |
+| [`uv`](https://docs.astral.sh/uv/getting-started/installation/) | Current stable | Backend dependency manager |
+| Git | Current stable | — |
 
-You do **not** need PostgreSQL, Redis, or Node installed natively — Docker Compose provisions all of that. Native installs are only useful for running linters/tests directly in your editor.
+You do **not** need PostgreSQL, Redis or a Node server installed natively: Docker Compose provides them. The one
+exception is running the backend test suite outside Docker, which needs PostgreSQL with the pgvector extension (on
+macOS: `brew install postgresql@17 pgvector`).
 
 ---
 
-## 2. Clone & First-Time Setup
+## 2. Clone and First-Time Setup
 
 ```bash
 git clone https://github.com/CS598SeniorDesign/CS598-Project.git
 cd CS598-Project
 
-# Root-level tooling (commitlint + Husky git hooks) — required once per clone
+# Root tooling (commitlint + Husky git hooks): required once per clone
 npm install
 
-# Copy and fill in environment templates
-cp .env.example backend/.env
-cp frontend/.env.example frontend/.env
+# Environment files
+cp .env.example .env                    # Docker Compose and the backend containers
+cp frontend/.env.example frontend/.env  # Next.js
 ```
 
-> **Important:** Running `npm install` at the repo root is not optional — it installs the Husky hooks that enforce Conventional Commits on every commit. Skipping this means your commits won't be linted locally (CI will still catch it, but you'll get a slower feedback loop).
+Then edit the root `.env` for local development:
+
+- `DEBUG=True` (needed to load demo data)
+- `ADMIN_ENABLED=True` (turns on the Django admin)
+- `DJANGO_SECRET_KEY=` any long random string
+- Optionally `DJANGO_SUPERUSER_EMAIL` and `DJANGO_SUPERUSER_PASSWORD`, so loading demo data also creates your admin
+  login
+
+> **Important:** the root `npm install` is not optional. It installs the Husky `commit-msg` hook that checks every commit
+> message against the Conventional Commits rules. Without it your commits aren't checked locally.
 
 ### Launching the stack
 
 ```bash
-docker compose up
+docker compose up --build
 ```
 
-This brings up `db` (Postgres 17), `redis`, and `backend` (Django/DRF via Gunicorn). The backend will be reachable at `http://localhost:8000` and the frontend will be reachable at `http://localhost:3000`.
+This starts seven containers: `db` (PostgreSQL 17 with pgvector), `redis`, `backend` (Django's development server),
+`celery-worker`, `celery-beat`, `flower` (task monitoring UI) and `frontend` (Next.js development server). The backend
+container applies migrations itself on start. Source code is bind-mounted, so edits reload without a rebuild.
+
+### Loading demo data
+
+```bash
+docker compose exec backend python manage.py seed
+```
+
+This replaces all data with synthetic users, games, plays, groups and game nights. Sign in at
+<http://localhost:3000/login> as `demo@questlog.local` / `password123`.
 
 ### Verifying it worked
 
-- Backend health: `curl http://localhost:8000/health/` (note the trailing slash — `APPEND_SLASH` will redirect and can make health checks look flaky without it)
-- Django admin: `http://localhost:8000/admin/`
-- Frontend: `http://localhost:3000/api/health`
+| Check | Expected |
+| --- | --- |
+| `curl http://localhost:8000/health/` | `{"status": "ok"}`. Keep the trailing slash; without it Django redirects |
+| `curl http://localhost:8000/ready/` | Database and Redis both `ok` |
+| <http://localhost:3000/api/health> | Frontend health response |
+| <http://localhost:3000> | The QuestLog landing page |
+| <http://localhost:8000/admin/> | Django admin login (with `ADMIN_ENABLED=True`) |
+| <http://localhost:5555> | Flower, showing one Celery worker |
+
+If the backend container keeps restarting, run `docker compose logs backend`; the usual causes are a missing
+`DJANGO_SECRET_KEY` or database settings that don't match between the `DATABASE_*` variables.
 
 ---
 
 ## 3. Repository Structure
 
-```bash
-questlog/
-├── backend/                  # Django/DRF API
-│   ├── config/
-│   │   └── settings.py       # Single settings file — no base/dev/prod split
-│   ├── <app_name>/           # Django apps, one per bounded domain (e.g. games, sessions, users)
-│   │   ├── models.py
-│   │   ├── serializers.py
-│   │   ├── views.py
-│   │   ├── permissions.py
-│   │   ├── tests/
-│   │   └── migrations/
-│   ├── Dockerfile            # Multi-stage build
-│   ├── pyproject.toml        # Single source of truth: mypy, pytest, Ruff config
+```text
+CS598-Project/
+├── backend/                     # Django/DRF API (details: backend/README.md)
+│   ├── config/                  # settings.py (single settings module), urls.py, celery.py, gunicorn.conf.py
+│   ├── core/                    # Shared code: health checks, middleware, logging, metrics, feature flags,
+│   │                            #   permissions, mixins, pagination, throttles, seed commands
+│   ├── users/                   # Custom email-based User model, roles, allauth adapter
+│   ├── catalog/                 # Board games cached from BoardGameGeek (bgg_client.py)
+│   ├── tracking/                # Library/wishlist, ratings, play sessions, BGG imports
+│   ├── profiles/                # Player profiles, avatars, privacy, player tags
+│   ├── community/               # Friends, groups, game nights, feed, direct messages (chat_*.py)
+│   ├── analytics/               # Player, head-to-head and group statistics
+│   ├── recommendations/         # Recommendation engine (scikit-learn, Surprise, pgvector embeddings)
+│   │   # Each app: models.py, serializers.py, services.py, views.py, urls.py, tasks.py,
+│   │   #           migrations/, and tests as tests.py / test_*.py beside the code
+│   ├── conftest.py              # Shared pytest fixtures
+│   ├── entrypoint.sh            # Container start-up: wait for the database, migrate, run
+│   ├── Dockerfile               # Stages: dev, builder, production
+│   ├── pyproject.toml           # Dependencies + all tool config (Ruff, mypy, pytest, coverage)
 │   └── uv.lock
-├── frontend/                  # Next.js (TypeScript) app
-│   ├── app/                   # Routing
-│   ├── components/
-│   ├── lib/                   # API clients, utilities
-│   ├── .env.local
-│   ├── next.config.ts
-│   └── Dockerfile
-├── recs/                      # Python ML recommendation engine (LightFM, Surprise, pgvector)
-├── .github/workflows/         # ci.yml, deploy.yml, release-image.yml
-├── docker-compose.yml
-├── AI_USAGE_LOG.md
-└── pyproject.toml / package.json  # Root-level tooling (commitlint/Husky)
+├── frontend/                    # Next.js 16 app (details: frontend/README.md)
+│   ├── app/                     # App Router: one folder per route (page.tsx, optional layout.tsx)
+│   ├── components/              # Shared components by feature, with tests beside them
+│   ├── lib/                     # API clients and helpers (api.ts, library.ts, featureFlags.ts, ...)
+│   ├── e2e/                     # Playwright E2E and accessibility tests
+│   ├── next.config.ts           # Security headers and the /api, /_allauth proxy to Django
+│   └── Dockerfile               # Stages: dev, builder, runner (production)
+├── docs/                        # Architecture, deployment, security, QA, accessibility, performance
+├── deploy/                      # Production Compose file, Caddy config, server scripts
+├── bruno/                       # Bruno API request collection
+├── monitoring/                  # Prometheus config (docker compose --profile monitoring up)
+├── performance/k6/              # Load tests
+├── .github/workflows/           # ci.yml, deploy.yml, release-image.yml
+├── docker-compose.yml           # Local stack
+├── .env.example                 # Template for /.env and backend/.env
+├── package.json, commitlint.config.js, .husky/   # Root commit tooling
+└── AI_USAGE_LOG.md              # Required AI usage log
 ```
 
-**Rule of thumb:** if you're adding config, it goes in the single root or app-level `pyproject.toml` / `settings.py` — we deliberately avoid scattering config across `mypy.ini`, `pytest.ini`, `setup.cfg`, or split settings modules. A stray `pytest.ini` has silently overridden `pyproject.toml` before; if your test config seems ignored, check for one.
+**Where does my change go?**
+
+```mermaid
+flowchart TD
+    q{"What are you changing?"}
+    q -- "Data shape" --> m["backend/APP/models.py<br/>+ makemigrations"]
+    q -- "Business rule" --> s["backend/APP/services.py<br/>or a model method"]
+    q -- "New endpoint" --> v["serializers.py + views.py + urls.py<br/>in the owning app"]
+    q -- "Slow or scheduled work" --> t["backend/APP/tasks.py<br/>(Celery)"]
+    q -- "Shared backend helper" --> c["backend/core/"]
+    q -- "New page" --> p["frontend/app/ROUTE/page.tsx"]
+    q -- "Reusable UI" --> comp["frontend/components/FEATURE/"]
+    q -- "Calling the API" --> l["frontend/lib/"]
+    q -- "Tool config" --> cfg["backend/pyproject.toml<br/>or frontend config files"]
+```
+
+**Rule of thumb:** configuration goes in `backend/pyproject.toml` or `config/settings.py`; we deliberately avoid
+`mypy.ini`, `pytest.ini`, `setup.cfg` or split settings modules. A stray `pytest.ini` has silently overridden
+`pyproject.toml` before; if your test config seems ignored, check for one.
 
 ---
 
-## 4. OOP Design Patterns & Code Conventions
+## 4. OOP Design Patterns and Code Conventions
 
-**Backend (Django/DRF):**
+### Backend (Django/DRF)
 
-- Business logic belongs in model methods, manager classes, or dedicated service classes — not in views. Views/viewsets stay thin: parse request, call a service/manager, serialize response.
-- One `ModelSerializer` per model shape; use nested serializers for related data rather than hand-rolling dicts.
-- Custom permission classes subclass `BasePermission`; don't inline permission logic in views.
-- Repository-style data access classes are encouraged for complex queries (keeps ORM query logic out of views and testable in isolation).
-- Type everything you reasonably can — `mypy` + `django-stubs` + `djangorestframework-stubs` run in CI. If you hit a Ruff `RUF012` (mutable class attribute) conflict with DRF/django-stubs base classes, don't fight it with `ClassVar` — it's already suppressed via `per-file-ignores` for `**/views.py` in `pyproject.toml`.
-- Soft deletes: never hard-delete user data. Use `deleted_at` timestamp fields per the Prototype 2 data privacy requirement.
+| Pattern | Where you'll see it | Rule |
+| --- | --- | --- |
+| **Service layer** | `services.py` in each app (e.g. `analytics/group_statistics.py`, `community/chat_services.py`, `recommendations/services.py`) | Business logic lives in service classes or model methods, not in views. Views parse the request, call a service and serialize the result. |
+| **Fat models / custom managers** | `tracking/models.py` (`LibraryItem.add_for_user`, `PlaySession.create_from_xml`), soft-delete managers | Behaviour that belongs to one model is a method on it; querysets that filter rows by default (e.g. hiding soft-deleted items) are custom managers. |
+| **Serializers as the input boundary** | `serializers.py` | One serializer per shape of data; nested serializers for related data instead of hand-built dicts. Validate input here. |
+| **Permission classes (strategy)** | `core/permissions.py`, `tracking/permissions.py`, `core/feature_flags.py` | Access rules subclass `BasePermission` and are listed in `permission_classes`, never written inline in a view. |
+| **Mixins** | `core/mixins.py` (`OwnedQuerysetMixin`) | Shared view behaviour, such as limiting a queryset to the user's own rows, is a mixin. |
+| **Strategy registry** | `recommendations/strategies.py` | Each recommendation strategy is a class registered by name, so a new one doesn't change the view. |
+| **Adapter / client wrapper** | `catalog/bgg_client.py`, `users/adapter.py` | External systems (BoardGameGeek, allauth) are wrapped in one module so the rest of the code doesn't depend on their details. |
+| **Observer (signals)** | `signals.py` in `core`, `users`, `profiles`, `recommendations` | Side effects such as security logging and cache invalidation react to events instead of being called from every view. |
 
-**Frontend (Next.js/TypeScript):**
+Other backend rules:
 
-- Component-per-file, colocate component-specific styles/tests.
-- Shared API-calling logic goes in `lib/`, not duplicated in components.
-- Prefer composition over deeply nested prop-drilling; lift state only as high as it needs to go.
+- Type everything you reasonably can: mypy with `django-stubs` and `djangorestframework-stubs` runs in CI. If Ruff's
+  `RUF012` (mutable class attribute) conflicts with DRF base classes, don't fight it with `ClassVar`; it's already
+  suppressed for `**/views.py` in `pyproject.toml`.
+- Never hard-delete user data: use the `deleted_at` soft-delete fields (Prototype 2 data privacy requirement).
+- Keep functions under the complexity caps (10 for both cyclomatic and cognitive complexity).
+- Docstrings use reStructuredText fields (`:param:`, `:returns:`, `:raises:`).
 
-**Cross-cutting:**
+### Frontend (Next.js/TypeScript)
 
-- Docstrings/JSDoc on anything non-obvious, especially service classes and API clients.
-- No secrets in code — ever. TruffleHog scans every PR; if it flags a false positive, don't work around it silently, flag it in the PR.
+- One component per file, with its test beside it (`Component.test.tsx`).
+- API calls live in `lib/`, not in components; send the CSRF header on requests that change data.
+- Prefer composition over deep prop-drilling; lift state only as high as it needs to go.
+- Gate unfinished pages with a feature flag in the route's `layout.tsx` (`requireFeature`).
+- Next.js 16 has breaking changes from older versions; check `frontend/node_modules/next/dist/docs/` before copying
+  older examples.
+
+### Cross-cutting
+
+- Docstrings or JSDoc on anything non-obvious, especially service classes and API clients.
+- No secrets in code, ever. TruffleHog scans every push and pull request; if it flags a false positive, raise it in the
+  pull request rather than working around it.
 
 ---
 
 ## 5. Environment Variables
 
-The backend uses **discrete `DATABASE_*` variables** and `DJANGO_SECRET_KEY` — not a combined `DATABASE_URL` or bare `SECRET_KEY`. Match `backend/.env.example` exactly; CI and Docker Compose both expect this shape.
+There is one backend template, the root [`.env.example`](.env.example). Copy it to `/.env` for Docker Compose, and also
+to `backend/.env` if you run Django outside Docker (then change `DATABASE_HOST` and the Redis URL hosts from
+`db`/`redis` to `localhost`). The frontend has its own `frontend/.env.example`.
 
-Key variables (see `.env.example` for the full sanitized template):
+The backend uses **separate `DATABASE_*` variables** and `DJANGO_SECRET_KEY`, not a combined `DATABASE_URL` or a bare
+`SECRET_KEY`.
 
 | Variable | Used by |
 | --- | --- |
 | `DJANGO_SECRET_KEY` | Django |
-| `DATABASE_ENGINE`, `DATABASE_NAME`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`, `DATABASE_HOST`, `DATABASE_PORT` | Django ORM |
-| `REDIS_CACHE_URL`, `REDIS_PASSWORD` | Django cache / Redis container |
-| `REDIS_CELERY_URL` | Celery broker and task results |
+| `DEBUG`, `ADMIN_ENABLED`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` | Django runtime and security settings |
+| `DATABASE_ENGINE`, `DATABASE_NAME`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`, `DATABASE_HOST`, `DATABASE_PORT` | Django ORM and the `db` container |
+| `REDIS_PASSWORD`, `REDIS_CACHE_URL`, `REDIS_SESSION_URL`, `REDIS_CELERY_URL` | Cache, sessions, Celery broker |
 | `CELERY_TASK_ALWAYS_EAGER` | `True` runs tasks inline without a worker (development only) |
-| `FLOWER_BASIC_AUTH` | `user:password` login for the Flower UI |
-| `ALLOWED_HOSTS`, `DEBUG`, `LOGLEVEL` | Django runtime |
-| `LOG_FORMAT` | `json` (default) or `text` log lines |
-| `METRICS_TOKEN` | Bearer token for `GET /metrics/` (Prometheus); unset disables the endpoint |
-| `RECOMMENDER_TRACKERS`, `MLFLOW_*`, `WANDB_*` | Where recommender training and feedback runs are reported (`log`, `mlflow`, `wandb`) |
-| `NEXT_PUBLIC_*` | Frontend — note these get baked in at **build time** for the production standalone image, so changing them requires a rebuild, not just a container restart |
+| `FLOWER_BASIC_AUTH` | `user:password` login for Flower |
+| `BGG_API_TOKEN` | BoardGameGeek XML API |
+| `FEATURE_ANALYTICS`, `FEATURE_BGG_SYNC`, `FEATURE_RECOMMENDATIONS` | Backend feature flags (off unless set) |
+| `LOGLEVEL`, `LOG_FORMAT` | Log level; `json` (default) or `text` lines |
+| `METRICS_TOKEN` | Bearer token for `GET /metrics/`; unset disables the endpoint |
+| `RECOMMENDER_TRACKERS`, `MLFLOW_*`, `WANDB_*` | Where recommender runs are reported (`log`, `mlflow`, `wandb`) |
+| `INTERNAL_API_URL` (`frontend/.env`) | Where Next.js forwards `/api` and `/_allauth`. The production image fixes it at **build time**, so changing it needs a rebuild |
+| `FEATURE_ANALYTICS`, `FEATURE_MFA_SETUP` (`frontend/.env`) | Frontend page flags; must be exactly `true` |
 
-`env_file` is how services get their variables in `docker-compose.yml` — avoid adding a redundant `environment:` block alongside it, since having both invites precedence bugs (which var wins isn't always obvious). If you notice `db`, `redis`, or `backend` currently declaring both, that's a known cleanup item, not intentional design.
+In `docker-compose.yml`, services get the root `.env` through `env_file`. Some also have a small `environment:` block on
+purpose: `db` maps `DATABASE_*` to the `POSTGRES_*` names its image expects, `backend` lets the E2E tests override
+`DEBUG` and keeps installed packages in step with `uv.lock`, and the Celery containers set `RUN_MIGRATIONS=false` so
+only `backend` migrates. Add new settings to `.env`, not to those blocks.
 
 ---
 
 ## 6. Everyday Workflow
 
-**Branching:** `feature/* → main → testing → production`. Branch names must match `^(feature|bugfix|hotfix|release|refactor|docs|chore)\/[a-z0-9._-]+$`.
-
-**Commits:** Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, etc.), enforced by commitlint + Husky at the repo root.
-
-**PRs:**
-
-- Link the GitHub Issue with `Closes #N`.
-- At least one peer approval required before merge (`main` is protected).
-- CI must be green: lint, type check, migration lint, pytest with coverage gate, Docker smoke test, secret scan.
-
-**Running things locally without Docker (backend):**
-
-```bash
-cd backend
-uv sync --locked
-uv run manage.py migrate
-uv run pytest
-uv run ruff check .
-uv run mypy .
+```mermaid
+flowchart LR
+    issue["Pick or open<br/>a GitHub issue"] --> branch["git switch -c<br/>feature/short-name"]
+    branch --> code["Code + tests"]
+    code --> checks["Run lint, types,<br/>tests locally"]
+    checks --> commit["Conventional<br/>commit"]
+    commit --> pr["PR into main<br/>Closes #N"]
+    pr --> review{"CI green +<br/>1 approval"}
+    review -- "changes requested" --> code
+    review -- "approved" --> merge["Merge to main"]
+    merge --> qa["main → qa → production<br/>(by pull request)"]
 ```
 
-**Issue tracking:** Jira holds Epic/Story-level planning; GitHub Issues track granular tasks/bugs and are the graded evidence trail. The GitHub-for-Jira integration links branch activity to Jira tickets automatically — reference the Jira ticket key in your branch or PR description when relevant.
+**Issues:** Jira holds epics and stories; GitHub Issues track the individual tasks and bugs and are the graded evidence
+trail. Every pull request links an issue with `Closes #N`. Reference the Jira key in the branch or pull request when
+relevant so the GitHub-for-Jira integration links them.
 
-**AI usage:** Every meaningful AI-assisted change needs an entry in `AI_USAGE_LOG.md` (exact prompt, output summary, human modifications, verification method). Don't skip this — it's graded.
+**Branching:** branch from `main` with one of the prefixes CI runs on: `feature/`, `bugfix/`, `hotfix/`, `release/`,
+`refactor/`, `docs/` or `chore/`, followed by a short lowercase name (e.g. `feature/group-stats`). Code then moves
+`main` → `qa` → `production`, each step by pull request; the Promotion path check rejects any other order.
+
+**Commits:** Conventional Commits, enforced by commitlint (`commitlint.config.js`):
+
+```text
+feat(frontend): show recovery code hint on the login page
+fix(backend): stop seed tests failing when DEBUG is off
+```
+
+- Types: `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `style`, `test`.
+- Scopes (recommended): `backend`, `frontend`, `auth`, `db`, `ml`, `recs`, `weeple`, `infra`, `ci`, `docs`, `deps`.
+- Header at most 100 characters; lowercase subject; no trailing period.
+
+**Before opening a pull request**, run the checks for what you changed:
+
+```bash
+# Backend (from backend/, or prefix with: docker compose exec backend)
+uv run ruff check . --exclude migrations
+uv run ruff format --check . --exclude migrations
+uv run complexipy . --max-complexity-allowed 10 --exclude migrations --exclude tests
+uv run mypy
+uv run pytest
+uv run python manage.py makemigrations --check --dry-run
+
+# Frontend (from frontend/)
+npm run lint
+npm run typecheck
+npm run format:check
+npm test
+```
+
+**Pull requests:** into `main`, with `Closes #N`, a summary and how you tested it. `main` is protected: CI must pass and a
+teammate must approve.
+
+**AI usage:** every AI-assisted change needs an entry in [`AI_USAGE_LOG.md`](AI_USAGE_LOG.md): the exact prompt, what
+the AI produced, what you changed and how you verified it. This is graded, so don't skip it.
 
 ---
 
 ## 7. CI/CD Pipeline at a Glance
 
-| Workflow | Trigger | Does |
+| Workflow | Trigger | What it does |
 | --- | --- | --- |
-| `ci.yml` | Every PR | Lint (Ruff/ESLint), type check (mypy/tsc), migration lint, pytest w/ coverage gate, Docker smoke test, TruffleHog secret scan, `uv audit` / `npm audit`, dependency-review CVE gate |
+| `ci.yml` | Pull requests into `main`, `testing`, `qa`, `production`; pushes to those and to `feature/**`, `bugfix/**`, `hotfix/**`, `release/**`, `refactor/**`, `docs/**`, `chore/**` | Ruff, complexity caps, mypy, migration checks (including undoing and reapplying every app's migrations), pytest with an 85% coverage gate, ESLint, TypeScript, Prettier, Jest, Playwright E2E and accessibility, Docker Compose smoke test, TruffleHog secret scan, `uv audit` / `npm audit`, dependency review |
+| `deploy.yml` | Pushes to `production` | Re-runs CI, builds production images, waits for a reviewer's approval, deploys to <https://questlogstats.me>, and rolls back automatically if health checks fail |
+| `release-image.yml` | `v*` tags | Builds versioned images and publishes a GitHub Release |
 
-If a PR fails the dependency-review step, it's usually a newly introduced CVE — check the CI log for the specific advisory before overriding anything.
+If the dependency-review or audit step fails, it's usually a newly disclosed vulnerability: read the advisory in the CI
+log before overriding anything. Deployment details are in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
 ---
 
-## 8. Where to Go Next
+## 8. First-Week Checklist
 
+- [ ] Root `npm install` done, and a test commit message is checked by commitlint
+- [ ] Stack running with `docker compose up --build`, demo data loaded, signed in as the demo user
+- [ ] Backend tests and frontend tests run locally
+- [ ] Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and skimmed one app end to end (model → service → view → test)
+- [ ] Opened a small first pull request (a docs fix counts), with an AI usage log entry if you used AI
+- [ ] Access to Jira, Confluence and the GitHub organization
+
+---
+
+## 9. Where to Go Next
+
+- [Project README](README.md) — architecture overview, running the stack, tests, workflow and contribution guide
+- [Backend README](backend/README.md) — backend setup, commands, background tasks and API reference
+- [Frontend README](frontend/README.md) — frontend setup, scripts, structure and testing
+- [Architecture](docs/ARCHITECTURE.md) — UML class diagrams, ERDs, sequence diagrams and CI/CD
+- [Deployment](docs/DEPLOYMENT.md) — production pipeline, server, backups and rollbacks
+- [Security audit](docs/SECURITY_AUDIT.md) — OWASP Top 10 review and open items
 - [Confluence](https://cs598spring2026.atlassian.net/wiki/spaces/SD/overview)
-- [Jira](https://cs598spring2026.atlassian.net/jira/software/projects/KAN/list?jql=project%20%3D%20KAN%20AND%20assignee%20%3D%20712020%3Ae9f3c63f-5d5c-4500-adcb-179320eb85ef%20AND%20statusCategory%20in%20(%22To%20Do%22%2C%20%22In%20Progress%22%2C%20New%2C%20Complete)%20ORDER%20BY%20updated%20DESC)
-- [Project README](./README.md) — quick-start summary and architecture overview
-- [Backend README](./backend/README.md) — Detailed backend document
-- [Frontend README](./frontend/README.md) — Detailed backend document
+- [Jira](https://cs598spring2026.atlassian.net/jira/software/projects/KAN/list) — all issues in the KAN project
 
-If something in this guide is stale, it's a docs bug — open a Jira bug issue and it'll get fixed like any other bug.
+If something in this guide is out of date, that's a docs bug: open an issue and it'll be fixed like any other bug.
 
 ---
 
-## 9. Getting Help
+## 10. Getting Help
 
-- Post questions as GitHub Issues (tag appropriately) so answers stay discoverable for the whole team.
+- Ask questions as GitHub Issues (with a suitable label) so the answers stay findable for the whole team.
+- For a failing CI run, link the run in the issue or pull request and paste the failing step's log.

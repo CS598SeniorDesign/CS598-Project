@@ -27,10 +27,14 @@ class FeatureFlagPermission(BasePermission):
         class AnalyticsSummaryView(APIView):
             feature_flag = "ANALYTICS"
             permission_classes = [FeatureFlagPermission, IsAuthenticated]
+
+    To gate a single viewset action instead of the whole view, use feature_flag_permission().
     """
 
+    flag_name: str | None = None
+
     def has_permission(self, request, view) -> bool:
-        flag_name: str | None = getattr(view, "feature_flag", None)
+        flag_name: str | None = self.flag_name or getattr(view, "feature_flag", None)
 
         if not flag_name:
             raise ImproperlyConfigured(f"{type(view).__name__} uses FeatureFlagPermission but sets no feature_flag.")
@@ -39,3 +43,29 @@ class FeatureFlagPermission(BasePermission):
             raise NotFound()
 
         return True
+
+
+def feature_flag_permission(flag_name: str) -> type[FeatureFlagPermission]:
+    """
+    Builds a FeatureFlagPermission bound to one flag, for gating a single viewset action.
+
+    Example:
+        BGG_SYNC_PERMISSION = feature_flag_permission("BGG_SYNC")
+
+        @action(detail=False, methods=["post"], permission_classes=[BGG_SYNC_PERMISSION, IsAuthenticated])
+        def sync(self, request): ...
+
+    :param flag_name: The flag's key in settings.FEATURE_FLAGS (e.g. "BGG_SYNC").
+    :type flag_name: str
+    :returns: A permission class that responds 404 while the flag is off.
+    :rtype: type[core.feature_flags.FeatureFlagPermission]
+    """
+
+    class BoundFeatureFlagPermission(FeatureFlagPermission):
+        pass
+
+    BoundFeatureFlagPermission.flag_name = flag_name
+    BoundFeatureFlagPermission.__name__ = BoundFeatureFlagPermission.__qualname__ = (
+        f"FeatureFlagPermission[{flag_name}]"
+    )
+    return BoundFeatureFlagPermission

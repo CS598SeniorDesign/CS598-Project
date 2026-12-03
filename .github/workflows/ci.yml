@@ -129,6 +129,18 @@ jobs:
       - name: Run migrations
         run: uv run python manage.py migrate --noinput
 
+      - name: Undo and reapply every app's migrations
+        # Rolling an app back to zero also undoes the migrations in other apps that depend on it, so each pass
+        # exercises the reverse of every migration that touches that app; migrate then reapplies them all.
+        run: |
+          set -euo pipefail
+          for app in community recommendations tracking catalog profiles users; do
+            echo "::group::Undo and reapply $app"
+            uv run python manage.py migrate "$app" zero --noinput
+            uv run python manage.py migrate --noinput
+            echo "::endgroup::"
+          done
+
       - name: Verify no unapplied migrations remain
         run: uv run python manage.py migrate --check
 

@@ -35,6 +35,7 @@
 | Object-level permissions missing for user-owned data | ✅ Fixed — `IsOwnerOrModerator` + `OwnedQuerysetMixin` merged (KAN-119) |
 | Frontend MFA setup page was a stub | ✅ Fixed — TOTP enrolment with password re-authentication merged |
 | Library items hard-deleted | ✅ Fixed — `LibraryItem.soft_delete()`; default manager hides deleted rows |
+| Feature flags were declared but enforced nowhere | ✅ Fixed — analytics, recommendations and BGG sync endpoints and the `/analytics` and `/mfa-setup` pages are gated, with tests that switch each flag off ([core/test_feature_flag_endpoints.py](../backend/core/test_feature_flag_endpoints.py)) |
 | Placeholder games from catalog lookups | ⚠️ Reduced — anonymous users can no longer trigger BGG fetches; authenticated users still can |
 
 ---
@@ -87,7 +88,6 @@
 
 | Severity | Item | Recommendation |
 | :---: | :--- | :--- |
-| Medium | **Feature flags are declared but enforced nowhere.** `FEATURE_ANALYTICS`, `FEATURE_BGG_SYNC` and `FEATURE_RECOMMENDATIONS` exist in settings, but no view sets `feature_flag` / uses `FeatureFlagPermission`, so the recommendations API is live regardless of `FEATURE_RECOMMENDATIONS`. On the frontend, `requireFeature()` exists but no route calls it, so `/analytics` (placeholder data) and `/mfa-setup` ignore `FEATURE_ANALYTICS` / `FEATURE_MFA_SETUP` | Add `feature_flag` + `FeatureFlagPermission` to the recommendation views, and add `layout.tsx` gates to `/analytics` and `/mfa-setup` (see [Feature Flags](#feature-flags)) — or remove the flags that are no longer needed so the configuration is not misleading |
 | Medium | No Content-Security-Policy on the frontend | Add a nonce-based CSP via Next.js middleware once inline scripts are inventoried |
 | Low | `docker-compose.yml` publishes Postgres (5432) and Redis (6379) on all host interfaces | Bind to `127.0.0.1:` or drop the port mappings; local dev only, never use this file in production |
 | Low | `.env.example` ships a placeholder `DJANGO_SECRET_KEY` that would be accepted if copied unchanged | Add a production startup check that rejects the placeholder value |
@@ -275,13 +275,13 @@ profile `GET` return an unsaved default (`RecommendationProfile.for_user`) so a 
 
 Feature flags hide incomplete features in staging and production. Every flag is **off unless explicitly enabled**.
 
-| Flag | Where | Intended to guard | Enforced? |
+| Flag | Where | Guards | Enforced? |
 | :--- | :--- | :--- | :---: |
-| `FEATURE_ANALYTICS` | backend `.env` | Analytics API (not merged yet) | — |
-| `FEATURE_BGG_SYNC` | backend `.env` | BGG play-sync endpoint (not merged yet) | — |
-| `FEATURE_RECOMMENDATIONS` | backend `.env` | `/api/v1/recommendations/*` | ❌ |
-| `FEATURE_ANALYTICS` | `frontend/.env` | `/analytics` page (placeholder data) | ❌ |
-| `FEATURE_MFA_SETUP` | `frontend/.env` | `/mfa-setup` page | ❌ (MFA setup is now complete — consider removing this flag) |
+| `FEATURE_ANALYTICS` | backend `.env` | `/api/v1/analytics/*` | ✅ |
+| `FEATURE_BGG_SYNC` | backend `.env` | `/api/v1/library/sync/*` and `/api/v1/plays/sync/*` | ✅ |
+| `FEATURE_RECOMMENDATIONS` | backend `.env` | `/api/v1/recommendations/*` | ✅ |
+| `FEATURE_ANALYTICS` | `frontend/.env` | `/analytics` page | ✅ |
+| `FEATURE_MFA_SETUP` | `frontend/.env` | `/mfa-setup` page (redirects to `/login` when off) | ✅ |
 
 Backend usage:
 
@@ -307,7 +307,6 @@ Each open item above should be logged as a Git Issue (label `security`) and clos
 | Severity | Suggested issue title |
 | :---: | :--- |
 | Medium | `fix: complete the MFA challenge on the login page` |
-| Medium | `security: enforce feature flags on recommendations and incomplete frontend routes` |
 | Medium | `security: stop persisting placeholder games from the catalog retrieve endpoint` |
 | Medium | `security: block the seed command outside development` |
 | Medium | `security: pin TruffleHog install in CI to a release version` |

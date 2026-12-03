@@ -14,6 +14,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.reverse import reverse
 
+from core.feature_flags import feature_flag_permission
 from core.mixins import OwnedQuerysetMixin
 from core.pagination import OptionalPageNumberPagination
 from core.permissions import IsOwnerOrModerator
@@ -59,6 +60,10 @@ DEFAULT_LIBRARY_ORDERING = "-added_at"
 
 # A UUID, as returned for a queued import.
 TASK_ID_PATTERN = r"[0-9a-f-]{36}"
+
+
+# BGG imports can be switched off on their own; the rest of the library and plays APIs stay available.
+BGG_SYNC_PERMISSION = feature_flag_permission("BGG_SYNC")
 
 
 class LibraryItemViewSet(OwnedQuerysetMixin, viewsets.ModelViewSet):
@@ -158,7 +163,12 @@ class LibraryItemViewSet(OwnedQuerysetMixin, viewsets.ModelViewSet):
         )
         return Response({**counts, "total": counts["owned"] + counts["wishlisted"]})
 
-    @action(detail=False, methods=["post"], throttle_classes=[BggSyncRateThrottle])
+    @action(
+        detail=False,
+        methods=["post"],
+        throttle_classes=[BggSyncRateThrottle],
+        permission_classes=[BGG_SYNC_PERMISSION, IsAuthenticated, IsOwnerOrModerator],
+    )
     def sync(self, request):
         """
         Start importing the games the user owns or wishlists on BoardGameGeek, in the background.
@@ -183,7 +193,13 @@ class LibraryItemViewSet(OwnedQuerysetMixin, viewsets.ModelViewSet):
             headers={"Location": status_url},
         )
 
-    @action(detail=False, methods=["get"], url_path=rf"sync/(?P<task_id>{TASK_ID_PATTERN})", url_name="sync-status")
+    @action(
+        detail=False,
+        methods=["get"],
+        url_path=rf"sync/(?P<task_id>{TASK_ID_PATTERN})",
+        url_name="sync-status",
+        permission_classes=[BGG_SYNC_PERMISSION, IsAuthenticated, IsOwnerOrModerator],
+    )
     def sync_status(self, request, task_id=None):
         """
         Report the progress of a collection import started by the requesting user.
@@ -407,7 +423,12 @@ class PlaySessionViewSet(
             .order_by("-play_date", "-id")
         )
 
-    @action(detail=False, methods=["post"], throttle_classes=[BggSyncRateThrottle])
+    @action(
+        detail=False,
+        methods=["post"],
+        throttle_classes=[BggSyncRateThrottle],
+        permission_classes=[BGG_SYNC_PERMISSION, IsAuthenticated, IsSessionCreatorOrReadOnly],
+    )
     def sync(self, request):
         """
         Start importing the requesting user's plays from BoardGameGeek in the background.
@@ -438,6 +459,7 @@ class PlaySessionViewSet(
         methods=["get"],
         url_path=r"sync/(?P<task_id>[0-9a-f-]{36})",
         url_name="sync-status",
+        permission_classes=[BGG_SYNC_PERMISSION, IsAuthenticated, IsSessionCreatorOrReadOnly],
     )
     def sync_status(self, request, task_id=None):
         """
