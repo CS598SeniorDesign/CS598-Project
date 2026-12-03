@@ -1,3 +1,5 @@
 from django.contrib import admin
 
-# Register your models here.
+from .models import LibraryItem, PlaySession, Rating, SessionPlayer
+
+admin.site.register([LibraryItem, Rating, PlaySession, SessionPlayer])

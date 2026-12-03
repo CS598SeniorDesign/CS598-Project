@@ -1,0 +1,5 @@
+^\.git/
+^trufflehog-output\.txt$
+^trufflehog-exclude\.txt$
+(^|/)uv\.lock$
+(^|/)package-lock\.json$
