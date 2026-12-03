@@ -631,8 +631,8 @@ The AI found a .env error and replaced the reference to the original hardcoded .
 ### Verification & Testing Method:
 
 * Manually opened the weeple pages, and created a new game group, from which I could see a bunch of background image option and was able to select one for my group.
-* Also confirmed the avatar loading properly, and could change and select the avatars I wanted. 
-* Checked how the avatars and group backgrounds appeared within their intended interfaces. 
+* Also confirmed the avatar loading properly, and could change and select the avatars I wanted.
+* Checked how the avatars and group backgrounds appeared within their intended interfaces.
 * These checks verifed image loading and presentation.
 
 ---
@@ -798,3 +798,12 @@ Claude helped interpret the failing GitHub Action logs and proposed changes for 
 * The Mermaid diagrams checked through GitHub UI
 
 ---
+
+## Audit Certification
+
+We certify as project leads that all entries above accurately represent AI usage within this project phase, all prompts have been recorded, and all code has been validated by human review and automated testing.
+
+**Testing Lead:** *Sydney Epke* — **Date:** December 3, 2026
+**Frontend Lead:** *Supriya Gurung* — **Date:** December 3, 2026
+**Backend Lead:** *Jennifer Isobe* — **Date:** December 3, 2026
+**Backend Lead:** *Brandon Nguyen* — **Date:**
