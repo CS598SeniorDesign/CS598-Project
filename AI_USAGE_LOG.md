@@ -598,7 +598,89 @@ The AI found a .env error and replaced the reference to the original hardcoded .
 
 ---
 
-## Entry 19: Prototype 3 — CI Pipeline Fixes
+## Entry 19: Prototype 3 — Avatar and Weeple Game Group Background Images
+
+* **Date:** November 12, 2026
+* **Team Member:** Supriya Gurung (`@huyres1`)
+* **Tool Used:** ChatGPT - image generation
+* **Associated Git Issue:** N/A
+* **Associated Feature Branch:** feature/community-improvements
+* **Commits:** `b61de49` (`updated the profile avatrs and game group cover pictures with images to avoid copyright issues.`)
+
+### Exact Prompt Submitted:
+
+> "generate cool and cute avatar characters for our users for QuesrLog, a board game community application."
+
+> "Generate background images which will fit the vibe of board game enthusiasts so that users can choose their own background images fro their game groups."
+
+> "Make sure the characters of the avatrs have distinct design which might also have a hint of inspiration from anime chacters; specifically studio ghibli"
+
+### AI Output Summary & Code Generated:
+
+* ChatGPT generated 9 charcter images for QuestLog's avatar selection and also 9 background images for Weeple game groups.
+* The purpose was to replace previously sourced character imagery and reduce our heavy reliance on recognizable copyright characters.
+* The geenrated characters had a playful, cute appearances that suited the vibes of what we were going for in QuestLog.
+* This image-generation task produced visual assets rather than the application codes.
+
+### Human Review, Refactoring & Modifications Made:
+
+* Reviewed the generated images and selected designs that felt cute, fun, and also appropriate for QuestLog.
+* Used the selected images as alternatives to the previously sourced imagery.
+* Integrated the selected assets into the avatar selection and the Weeple game group interfaces.
+
+### Verification & Testing Method:
+
+* Manually opened the weeple pages, and created a new game group, from which I could see a bunch of background image option and was able to select one for my group.
+* Also confirmed the avatar loading properly, and could change and select the avatars I wanted. 
+* Checked how the avatars and group backgrounds appeared within their intended interfaces. 
+* These checks verifed image loading and presentation.
+
+---
+
+## Entry 20: Prototype 3 — Backend Lint, Complexity, Formatting, and Profile Cover Migration Fixes
+
+* **Date:** November 24, 2026
+* **Team Member:** Supriya Gurung (`@huyres1`)
+* **Tool Used:** Claude Code (Claude Opus 5.5)
+* **Associated Git Issue:** N/A
+* **Associated Pull Request:** #240
+* **Associated Feature Branch:** feature/profile-cover-upload
+* **Commits:** `a11fd46`, `e733bfd`, `1bc0716`, `abe71c3`, `537f455` (`fixing the backend lint, handling the complexity issues, and fixing the profile cover migrations.`)
+
+### Exact Prompt Submitted:
+
+> "help me resolve the failiing backend checks on my feature/profile-cover-upload branch. Review the attached GitHub Actions logs and suggest fixed that follow the project's existing lint rules while preserving the current functionality."
+
+> "The complexity check falgs the BGG search and player-import function as exceeding the limit of 10. Help me refactor them without changing how duplicate seaarch results or imported players are handled."
+
+> "Review my Ruff formatting and suggest changes for the profile cover migration warning. "
+
+### AI Output Summary & Code Generated:
+Claude helped interpret the failing GitHub Action logs and proposed changes for several separate backend checks:
+* Django model lint: Added __str__ methods to ChatPreferences, UserBlock, DirectConversation, and DirectMessage, then corrected their placement after each model’s Meta class.
+* Import organization: Moved concurrency-test imports to the top of the test modules and helped resolve import-order errors using the repository’s Ruff configuration.
+* Complexity reduction: Extracted _mark_search_expansion() in backend/catalog/bgg_client.py and _imported_guest_name() in backend/tracking/models.py. These reduced cognitive complexity from 11 to 8 for search() and from 11 to 9 for _replace_players_from_xml(), meeting the limit of 10.
+
+### Human Review, Refactoring & Modifications Made:
+
+* Applied the proposed changes to my local branch and reviewed the affected files and Git diffs.
+* Used the project's Ruff cofiguration to resolve the import-order differences rather than relying on the checks performed outside the repository.
+* Kept the existing CI checks enabled and corrected the code and migration instead of disabling the failing rules.
+* Confirmed that the original profile cover migration was already applied locally before adding the follow-up ,igration.
+* Staged the relevant file sexplictly, leaving unrelated manual-test files and temporary logs out of the commits.
+
+### Verification & Testing Method:
+
+* Manually ran Ruff lint and the explicit C901 complexity check successfully.
+* Ran Ruff’s formatting check successfully, excluding the local .venv dependency directory.
+* Ran Complexipy with a maximum allowed complexity of 10; all analyzed functions were within the limit.
+* Ran Django’s system check and makemigrations --check --dry-run; no model or migration drift was reported.
+* Ran the migration linter across the project applications. It reported 0 erroneous migrations, with both profile cover migrations marked OK. Two existing index-related warnings remained.
+* Ran migrate and migrate --check; the final verification reported no pending migrations.
+
+---
+
+## Entry 21: Prototype 3 — CI Pipeline Fixes
 
 * **Date:** December 1, 2026
 * **Team Member:** Jennifer Isobe (`@jisobe`)
@@ -631,7 +713,7 @@ The AI found a .env error and replaced the reference to the original hardcoded .
 
 ---
 
-## Entry 20: Prototype 3 — README Accuracy Review
+## Entry 22: Prototype 3 — README Accuracy Review
 
 * **Date:** December 2, 2026
 * **Team Member:** Jennifer Isobe (`@jisobe`)
@@ -670,7 +752,7 @@ The AI found a .env error and replaced the reference to the original hardcoded .
 
 ---
 
-## Entry 21: Prototype 3 — README and Onboarding Guide Rewrite
+## Entry 23: Prototype 3 — README and Onboarding Guide Rewrite
 
 * **Date:** December 2, 2026
 * **Team Member:** Jennifer Isobe (`@jisobe`)
@@ -716,12 +798,3 @@ The AI found a .env error and replaced the reference to the original hardcoded .
 * The Mermaid diagrams checked through GitHub UI
 
 ---
-
-## Audit Certification
-
-I certify as Team Lead that all entries above accurately represent AI usage within this project phase, all prompts have been recorded, and all code has been validated by human review and automated testing.
-
-* **Sydney Epke:** *[Testing Lead]* — **Date:** [11/03/26]
-* **Supriya Gurung:** *[Frontend Lead]* — **Date:**
-* **Jennifer Isobe:** *[Backend Lead]* — **Date:** [12/02/26]
-* **Brandon Nguyen:** *[Backend Lead]* — **Date:**
