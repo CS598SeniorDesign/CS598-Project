@@ -34,7 +34,7 @@ jobs:
           echo "backend_image=ghcr.io/$owner/questlog-backend" >> "$GITHUB_OUTPUT"
           echo "frontend_image=ghcr.io/$owner/questlog-frontend" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-qemu-action@v4
 
       - uses: docker/setup-buildx-action@v3
 
