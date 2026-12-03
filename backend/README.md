@@ -305,9 +305,11 @@ even to anonymous users. To gate a view:
 ```python
 from core.feature_flags import FeatureFlagPermission, feature_flag_permission
 
+
 class RecommendationListView(APIView):
     feature_flag = "RECOMMENDATIONS"
     permission_classes = [FeatureFlagPermission, IsAuthenticated]  # flag first
+
 
 # One action of a viewset:
 @action(detail=False, methods=["post"], permission_classes=[feature_flag_permission("BGG_SYNC"), IsAuthenticated])
