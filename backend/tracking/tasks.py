@@ -269,9 +269,10 @@ def start_import(kind: ImportKind, task: Any, user: User) -> tuple[str | None, b
     """
 
     # serializing import scheduling with account cleanup and reload potentially stale users.
-    user = get_user_model().objects.select_for_update().filter(pk=user.pk, is_active=True).first()
-    if user is None or not _linked_bgg_username(user):
+    locked_user = get_user_model().objects.select_for_update().filter(pk=user.pk, is_active=True).first()
+    if locked_user is None or not _linked_bgg_username(locked_user):
         return None, False
+    user = locked_user
 
     task_id = str(uuid.uuid4())
     lock_key = kind.lock_key.format(user_id=user.pk)

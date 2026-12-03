@@ -41,6 +41,8 @@ LOCAL_CACHES = {
 
 @override_settings(CACHES=LOCAL_CACHES, PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
 class WeepleChatTests(TestCase):
+    client: APIClient  # replaced in setUp, so tests can use DRF's response.data and force_authenticate
+
     def setUp(self):
         cache.clear()
         self.a = get_user_model().objects.create_user(email="chat-a@example.com", password="chat-test-password")

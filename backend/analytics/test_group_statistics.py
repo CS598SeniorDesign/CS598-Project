@@ -231,7 +231,9 @@ class TestMonthlyActivity:
         assert sum(month["sessions"] for month in activity) == 2
 
 
-def test_the_seeded_group_has_game_nights_to_show():
+def test_the_seeded_group_has_game_nights_to_show(settings):
+    # seed refuses to run unless DEBUG is on, and CI runs with DEBUG=False.
+    settings.DEBUG = True
     call_command("seed", stdout=StringIO())
     demonstration_user = get_user_model().objects.get(email=DEMONSTRATION_USER_EMAIL)
     group = GameGroup.objects.get(name="Weeknight Gamers")

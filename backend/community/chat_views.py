@@ -125,7 +125,8 @@ class ChatConversationListView(ChatAPIView):
         items = list(conversations[offset : offset + 31])
         messages = DirectMessage.objects.in_bulk([item.latest_id for item in items if item.latest_id])
         for item in items:
-            item._latest_message = messages.get(item.latest_id)
+            # Prefetched for conversation_summary, which reads it back with getattr.
+            item._latest_message = messages.get(item.latest_id)  # type: ignore[attr-defined]
         return Response(
             {
                 "results": [service.conversation_summary(c, request.user) for c in items[:30]],
