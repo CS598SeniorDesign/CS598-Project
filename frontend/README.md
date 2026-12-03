@@ -114,7 +114,7 @@ The frontend reads these from `frontend/.env`:
 
 | Variable | Used for | Notes |
 | :--- | :--- | :--- |
-| `INTERNAL_API_URL` | Where `next.config.ts` forwards `/api/*`, `/_allauth/*` and `/csrf/` | `http://backend:8000` in Docker Compose, `http://localhost:8000` outside Docker. Production images fix it at build time (`--build-arg INTERNAL_API_URL=...`). |
+| `INTERNAL_API_URL` | Where `next.config.ts` forwards `/api/*`, `/_allauth/*` and `/csrf/` | `http://backend:8000` in Docker Compose, `http://localhost:8000` outside Docker (also the default when unset). Production images fix it at build time (`--build-arg INTERNAL_API_URL=...`). |
 | `FEATURE_ANALYTICS` | Shows `/analytics` | Must be exactly `true`; otherwise the page returns 404 |
 | `FEATURE_MFA_SETUP` | Shows `/mfa-setup` | Must be exactly `true`; otherwise it redirects to `/login` |
 
