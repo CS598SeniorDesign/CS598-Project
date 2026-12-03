@@ -22,7 +22,10 @@ const nextConfig: NextConfig = {
     ];
   },
   async rewrites() {
-    const backend = process.env.INTERNAL_API_URL;
+    // Docker builds always set INTERNAL_API_URL (a build argument, default http://backend:8000). Builds outside Docker,
+    // such as CI's QA smoke build, may not, and an unset value would produce invalid "undefined/..." rewrites, so fall
+    // back to the backend's address when it runs outside Docker.
+    const backend = process.env.INTERNAL_API_URL || "http://localhost:8000";
 
     return [
       {

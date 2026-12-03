@@ -150,7 +150,7 @@ services:
     restart: always
     # Only the variables the frontend reads at runtime, so Django's secrets never reach this container.
     environment:
-      FEATURE_ANALYTICS: ${FRONTEND_FEATURE_ANALYTICS:-false}
+      FEATURE_ANALYTICS: ${FRONTEND_FEATURE_ANALYTICS:-true}
       FEATURE_MFA_SETUP: ${FRONTEND_FEATURE_MFA_SETUP:-true}
     depends_on:
       backend:

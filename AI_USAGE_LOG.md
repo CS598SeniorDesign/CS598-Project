@@ -2,79 +2,13 @@
 
 **Project Name:** QuestLog
 **Team Name:** The Meeples
-**Team Lead:** N/A
+**Team Lead:** Sydney Epke, Supriya Gurung, Jennifer Isobe, Brandon Nguyen
 
 ---
 
 ## Overview & AI Policy Compliance Statement
 
 This repository utilizes Generative AI tools (e.g., ChatGPT, Claude, GitHub Copilot) in compliance with course AI guidelines. AI tools are used for code scaffolding, SQL migration generation, test suite generation, and documentation drafting. All AI-generated code is reviewed, refactored for Object-Oriented Programming (OOP) design standards, and verified via automated test suites prior to PR approval.
-
----
-
-## Entry Template (copy for new entries)
-
-## Entry N: [Prototype #] — [Short Feature Description]
-
-* **Date:**
-* **Team Member:** (`@handle`)
-* **Tool Used:** [Tool]
-* **Associated Git Issue:** Closes `#`
-* **Associated Feature Branch:** `feature/...`
-
-### Exact Prompt Submitted:
-
-> "..."
-
-### AI Output Summary & Code Generated:
-
-
-### Human Review, Refactoring & Modifications Made:
-
-*
-*
-
-### Verification & Testing Method:
-
-*
-*
-
----
-
-## Audit Certification
-
-I certify as Team Lead that all entries above accurately represent AI usage within this project phase, all prompts have been recorded, and all code has been validated by human review and automated testing.
-
-**Team Lead Signature:** *[Team Lead]* — **Date:** [Date]
-
----
-## Entry 42000: Example
-
-* **Date:** September 2, 2026
-* **Team Member:** Jane Doe (`@janedoe`)
-* **Tool Used:** Claude 3.5 Sonnet
-* **Associated Git Issue:** Closes `#12` (Setup Initial PostgreSQL Schema)
-* **Associated Feature Branch:** `feature/database-migrations`
-
-### Exact Prompt Submitted:
-
-> "Write a Knex.js SQL migration file for a PostgreSQL database. I need a 'users' table with columns for id (uuid primary key), email (unique), password_hash, role (enum: admin, user), created_at, updated_at, and a soft-delete column 'deleted_at'. Also include a corresponding down migration script to drop the table and enum type cleanly."
-
-### AI Output Summary & Code Generated:
-
-AI generated a Knex migration file containing `exports.up` and `exports.down` functions with table schema creation and drop statements.
-
-### Human Review, Refactoring & Modifications Made:
-
-* **Security & Formatting:** Added explicit check constraints on `email` format.
-* **Data Safety:** Modified `deleted_at` column to default to `NULL` and added a database index on `deleted_at` to optimize soft-delete queries.
-* **OOP Encapsulation:** Wrapped query builders inside a `UserRepository` data access class.
-
-### Verification & Testing Method:
-
-* Executed `npx knex migrate:latest` -> Table created successfully.
-* Executed `npx knex migrate:rollback` -> Rollback executed without residual enum type locks.
-* Passing automated unit tests logged in CI build run `#45`.
 
 ---
 
@@ -122,7 +56,7 @@ Claude diagnosed that the `/ready/` endpoint was returning valid, healthy JSON, 
 * Verified `jq` is available by default on GitHub-hosted `ubuntu-latest` runners (no additional install step needed).
 
 ### Verification & Testing Method:
-* Re-ran the CI job; CI continued to fail.
+* Re-ran the CI job; CI continued to fail. Errors resolved in PR #29, CI #66
 
 ---
 
@@ -145,7 +79,7 @@ Claude ran diagnostic steps (internal `wget`, `docker inspect`, `/proc/net/tcp` 
 * Updated the CI wait step to use `127.0.0.1` and `0.0.0.0` instead of `localhost` (to avoid IPv6-resolution ambiguity on GitHub-hosted runners) and extended the retry window, after confirming via `/proc/net/tcp` that the corrected build did produce a real `LISTEN` socket on port 3000.
 
 ### Verification & Testing Method:
-* Re-ran the `frontend-standalone-build` CI job and Job continued to fail.
+* Re-ran the `frontend-standalone-build` CI job and Job continued to fail. Error resolved in PR #29, CI #66
 
 ---
 
@@ -520,14 +454,6 @@ The AI found a .env error and replaced the reference to the original hardcoded .
 
 ---
 
-## Audit Certification
-
-I certify as Team Lead that all entries above accurately represent AI usage within this project phase, all prompts have been recorded, and all code has been validated by human review and automated testing.
-
-**Sydney Epke:** *[Testing Lead]* — **Date:** [11/03/26]
-
----
-
 ## Entry 15: Prototype 3 — Merge Celery Background Tasks into the BGG Refresh Branch
 
 * **Date:** November 3, 2026
@@ -672,8 +598,212 @@ I certify as Team Lead that all entries above accurately represent AI usage with
 
 ---
 
+## Entry 19: Prototype 3 — Avatar and Weeple Game Group Background Images
+
+* **Date:** November 12, 2026
+* **Team Member:** Supriya Gurung (`@huyres1`)
+* **Tool Used:** ChatGPT - image generation
+* **Associated Git Issue:** N/A
+* **Associated Feature Branch:** feature/community-improvements
+* **Commits:** `b61de49` (`updated the profile avatrs and game group cover pictures with images to avoid copyright issues.`)
+
+### Exact Prompt Submitted:
+
+> "generate cool and cute avatar characters for our users for QuesrLog, a board game community application."
+
+> "Generate background images which will fit the vibe of board game enthusiasts so that users can choose their own background images fro their game groups."
+
+> "Make sure the characters of the avatrs have distinct design which might also have a hint of inspiration from anime chacters; specifically studio ghibli"
+
+### AI Output Summary & Code Generated:
+
+* ChatGPT generated 9 charcter images for QuestLog's avatar selection and also 9 background images for Weeple game groups.
+* The purpose was to replace previously sourced character imagery and reduce our heavy reliance on recognizable copyright characters.
+* The geenrated characters had a playful, cute appearances that suited the vibes of what we were going for in QuestLog.
+* This image-generation task produced visual assets rather than the application codes.
+
+### Human Review, Refactoring & Modifications Made:
+
+* Reviewed the generated images and selected designs that felt cute, fun, and also appropriate for QuestLog.
+* Used the selected images as alternatives to the previously sourced imagery.
+* Integrated the selected assets into the avatar selection and the Weeple game group interfaces.
+
+### Verification & Testing Method:
+
+* Manually opened the weeple pages, and created a new game group, from which I could see a bunch of background image option and was able to select one for my group.
+* Also confirmed the avatar loading properly, and could change and select the avatars I wanted.
+* Checked how the avatars and group backgrounds appeared within their intended interfaces.
+* These checks verifed image loading and presentation.
+
+---
+
+## Entry 20: Prototype 3 — Backend Lint, Complexity, Formatting, and Profile Cover Migration Fixes
+
+* **Date:** November 24, 2026
+* **Team Member:** Supriya Gurung (`@huyres1`)
+* **Tool Used:** Claude Code (Claude Opus 5.5)
+* **Associated Git Issue:** N/A
+* **Associated Pull Request:** #240
+* **Associated Feature Branch:** feature/profile-cover-upload
+* **Commits:** `a11fd46`, `e733bfd`, `1bc0716`, `abe71c3`, `537f455` (`fixing the backend lint, handling the complexity issues, and fixing the profile cover migrations.`)
+
+### Exact Prompt Submitted:
+
+> "help me resolve the failiing backend checks on my feature/profile-cover-upload branch. Review the attached GitHub Actions logs and suggest fixed that follow the project's existing lint rules while preserving the current functionality."
+
+> "The complexity check falgs the BGG search and player-import function as exceeding the limit of 10. Help me refactor them without changing how duplicate seaarch results or imported players are handled."
+
+> "Review my Ruff formatting and suggest changes for the profile cover migration warning. "
+
+### AI Output Summary & Code Generated:
+Claude helped interpret the failing GitHub Action logs and proposed changes for several separate backend checks:
+* Django model lint: Added __str__ methods to ChatPreferences, UserBlock, DirectConversation, and DirectMessage, then corrected their placement after each model’s Meta class.
+* Import organization: Moved concurrency-test imports to the top of the test modules and helped resolve import-order errors using the repository’s Ruff configuration.
+* Complexity reduction: Extracted _mark_search_expansion() in backend/catalog/bgg_client.py and _imported_guest_name() in backend/tracking/models.py. These reduced cognitive complexity from 11 to 8 for search() and from 11 to 9 for _replace_players_from_xml(), meeting the limit of 10.
+
+### Human Review, Refactoring & Modifications Made:
+
+* Applied the proposed changes to my local branch and reviewed the affected files and Git diffs.
+* Used the project's Ruff cofiguration to resolve the import-order differences rather than relying on the checks performed outside the repository.
+* Kept the existing CI checks enabled and corrected the code and migration instead of disabling the failing rules.
+* Confirmed that the original profile cover migration was already applied locally before adding the follow-up ,igration.
+* Staged the relevant file sexplictly, leaving unrelated manual-test files and temporary logs out of the commits.
+
+### Verification & Testing Method:
+
+* Manually ran Ruff lint and the explicit C901 complexity check successfully.
+* Ran Ruff’s formatting check successfully, excluding the local .venv dependency directory.
+* Ran Complexipy with a maximum allowed complexity of 10; all analyzed functions were within the limit.
+* Ran Django’s system check and makemigrations --check --dry-run; no model or migration drift was reported.
+* Ran the migration linter across the project applications. It reported 0 erroneous migrations, with both profile cover migrations marked OK. Two existing index-related warnings remained.
+* Ran migrate and migrate --check; the final verification reported no pending migrations.
+
+---
+
+## Entry 21: Prototype 3 — CI Pipeline Fixes
+
+* **Date:** December 1, 2026
+* **Team Member:** Jennifer Isobe (`@jisobe`)
+* **Tool Used:** Claude Opus 5.5 (Claude Code in VS Code)
+* **Associated Git Issue:** Closes `#268`
+* **Associated Feature Branch:** `fix/backend-lint`
+
+### Exact Prompt Submitted:
+
+> "I am getting an error in the ci pipeline for the following [pasted pytest output showing `test_the_seeded_group_has_game_nights_to_show` and `test_the_seeded_demonstration_login_holds_every_tag` failing with `CommandError: seed deletes every user and game, so it only runs with DEBUG=True (development).`] why are these occuring? update the backend files to be in compliance with mypy and determine if any tufflehog secret scna failures exist."
+
+### AI Output Summary & Code Generated:
+
+* Traced the seed-test failures to two PRs merged after the branch was cut: #254 added tests that call the `seed` command, and #256 made `seed` refuse to run unless `DEBUG` is on. CI runs with `DEBUG=False`. AI kept the safety check and changed the two tests to turn `DEBUG` on with pytest-django's `settings` fixture.
+* Fixed all 39 with type-only changes: declared `client: APIClient` on the chat test class (32 errors), typed the chat request-cache `ContextVar`, added an explicit missing-recipient check in `open_conversation`, stored the locked user in `tracking/tasks.py` in its own variable, and fixed three smaller errors in `profiles/views.py`, `chat_views.py` and `users/test_email.py`.
+* Identified the TruffleHog failure as a transient GitHub download error in the install step (the scan never ran). Replaced the install script with a direct download of the pinned v3.99.7 release that retries up to 5 times and verifies the archive against the release's published checksums.
+
+### Human Review, Refactoring & Modifications Made:
+
+* Chose to fix the seed tests rather than remove the `DEBUG` safety check on the `seed` command.
+* Asked AI to confirm the mypy fixes would not change behavior before applying them.
+* Reviewed and committed the changes in three commits: `e5248a5` (seed tests), `7e26408` (mypy) and `d368c52` (TruffleHog install) ensuring no breaking changes made
+
+### Verification & Testing Method:
+
+* Ruff lint, Ruff format, complexipy and mypy (0 errors, down from 39) run locally with CI's environment variables.
+* Downloaded the TruffleHog release with the new commands and confirmed the checksum matched and the archive contained the binary; validated the workflow YAML.
+* Frontend ESLint, TypeScript, Prettier and Jest passed locally.
+* Backend tests need Postgres with pgvector passed locally.
+
+---
+
+## Entry 22: Prototype 3 — README Accuracy Review
+
+* **Date:** December 2, 2026
+* **Team Member:** Jennifer Isobe (`@jisobe`)
+* **Tool Used:** Claude Opus 5.5 (Claude Code in VS Code)
+* **Associated Git Issue:** Closes `#209, #210, #211`
+* **Associated Feature Branch:** `feature/address-feedback`
+
+### Exact Prompt Submitted:
+
+> "Review the frontend, backend, and project level readmes. Make suggestions on how to fix/update them based on the project files. update the ai log for this query. do not add anything"
+
+### AI Output Summary & Code Generated:
+
+* Read `README.md`, `backend/README.md` and `frontend/README.md` and checked their commands, file lists, environment variables and descriptions against the project files (`docker-compose.yml`, both Dockerfiles, `backend/entrypoint.sh`, the `.env.example` files, `frontend/package.json`, `frontend/next.config.ts`, URL configurations, `.github/workflows/ci.yml` and `docs/`).
+* Produced a list of suggested fixes. No README was edited. The highest-priority findings were commands that fail as written:
+  * The root README tells developers to copy `backend/.env.example`, which does not exist. The backend reads the root `.env.example` copied to `backend/.env`.
+  * The root README's `docker build --target production ./frontend` fails because the frontend Dockerfile's final stage is named `runner`, not `production`.
+* Other findings:
+  * The frontend README documents environment variables the frontend never reads (`NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_APP_NAME`, `SECURE_COOKIES`, `ACCESS_TOKEN_MAX_AGE`, `REFRESH_TOKEN_MAX_AGE`); the browser calls relative `/api` and `/_allauth` paths that `next.config.ts` proxies to `INTERNAL_API_URL`.
+  * The frontend README's testing section describes only the original AvatarPicker test (there are now 19 test files) and does not list the `format`, `test:coverage`, `e2e` or `a11y` scripts. It also has broken Markdown headings and several typos.
+  * The backend README's file structure omits the `analytics` and `users` apps, and there is no documentation of the analytics or chat APIs.
+  * The backend README's migration lint command leaves out two of the apps CI checks.
+  * The backend README doesn't say that `seed` needs `DEBUG=True`, or that mypy and pytest need a `backend/.env` and Postgres with pgvector.
+  * The project README's repository structure and Further Documentation sections leave out `docs/`, `deploy/`, `bruno/`, `monitoring/`, `performance/`, `ONBOARDING.md` and `docs/DEPLOYMENT.md`. It also has two overlapping E2E sections, PowerShell-only benchmark commands, and feature-flag wording that no longer matches the production configuration.
+* Also noted two committed `.backup` files in `frontend/components/games/`, and that CI uses Node 24 while the frontend Dockerfile uses Node 26.
+
+### Human Review, Refactoring & Modifications Made:
+
+* Requested suggestions only; the README changes are left for the team to review and apply.
+* Asked that nothing be staged.
+
+### Verification & Testing Method:
+
+* Each finding was checked against the repository: file existence, Dockerfile stage names, `package.json` scripts, a search of `frontend/` for each documented environment variable, the URL configurations for the analytics and chat routes, and the CI workflow's job names and commands.
+* Documentation review only; no code was changed, so no tests were run.
+
+---
+
+## Entry 23: Prototype 3 — README and Onboarding Guide Rewrite
+
+* **Date:** December 2, 2026
+* **Team Member:** Jennifer Isobe (`@jisobe`)
+* **Tool Used:** Claude Opus 5.5 (Claude Code in VS Code)
+* **Associated Git Issue:** `#209, #210, #211`
+* **Associated Feature Branch:** `feature/address-feedback`
+
+### Exact Prompt Submitted:
+
+> "update each of the readmes and onboarding file. ensure each has at minimum a working table of contents, file structure/layout section, workflow diagram, usage, and contribution guide."
+
+### AI Output Summary & Code Generated:
+
+* Rewrote `README.md`, `backend/README.md` and `frontend/README.md`. Each now has a table of contents, a file structure section, a Mermaid workflow diagram, usage instructions and a contribution guide:
+  * Project: system diagram plus a development and deployment workflow diagram.
+  * Backend: request-flow diagram.
+  * Frontend: sequence diagram of how pages reach the API through the Next.js proxy.
+* Applied the fixes from the README accuracy review (Entry 20):
+  * Corrected the env file setup: there is no `backend/.env.example`.
+  * Fixed the frontend production build target (`runner`) and explained that `INTERNAL_API_URL` is fixed at build time.
+  * Documented only the frontend environment variables the app reads.
+  * Added the analytics and chat API references and the missing apps in the backend file structure.
+  * Matched the `lintmigrations` app list to CI, and documented that `seed` needs `DEBUG=True` and that tests need `backend/.env` and pgvector.
+  * Listed every top-level folder and document.
+  * Merged the duplicate E2E sections and added macOS/Linux benchmark commands.
+  * Brought the feature-flag text in line with the production configuration.
+* Updated `ONBOARDING.md`:
+  * Corrected the prerequisites (Node 24; there is no `.nvmrc`), the setup steps, the services started, the repository tree, the environment variable notes, the branch promotion path (`main` → `qa` → `production`) and the CI/CD table (`deploy.yml`, `release-image.yml`).
+  * Added demo-data and verification steps, a design-pattern table pointing to real modules, a "where does my change go" diagram, a workflow diagram, commit examples, and a first-week checklist.
+* Wrote the contribution guide from the repository's actual rules: CI branch triggers, `commitlint.config.js` types, scopes and length limits, the 85% coverage gate, migration checks and the AI usage log requirement.
+
+### Human Review, Refactoring & Modifications Made:
+
+* Requested the rewrite and the minimum sections each README must contain.
+* Asked that nothing be staged or committed, so the changes can be reviewed before committing.
+* Reviewed changes to verify accuracy.
+
+### Verification & Testing Method:
+
+* Checked the documented facts against the project files: Dockerfile stages, `docker-compose.yml` services and environment blocks, `entrypoint.sh`, the `seed` command (demo login and superuser variables), `next.config.ts` rewrites, `package.json` scripts, URL configurations, view code for the chat and analytics endpoints, `commitlint.config.js`, the CI and deploy workflows, and `pyproject.toml`.
+* Checked every table-of-contents anchor and relative link in the four files resolves.
+* `frontend/README.md` passes the frontend's Prettier check (`npm run format:check`).
+* The Mermaid diagrams checked through GitHub UI
+
+---
+
 ## Audit Certification
 
-I certify as Team Lead that all entries above accurately represent AI usage within this project phase, all prompts have been recorded, and all code has been validated by human review and automated testing.
+We certify as project leads that all entries above accurately represent AI usage within this project phase, all prompts have been recorded, and all code has been validated by human review and automated testing.
 
-**Sydney Epke:** *[Testing Lead]* — **Date:** [11/03/26]
+**Testing Lead:** *Sydney Epke* — **Date:** December 3, 2026
+**Frontend Lead:** *Supriya Gurung* — **Date:** December 3, 2026
+**Backend Lead:** *Jennifer Isobe* — **Date:** December 3, 2026
+**Backend Lead:** *Brandon Nguyen* — **Date:**
