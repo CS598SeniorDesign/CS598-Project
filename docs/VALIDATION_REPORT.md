@@ -7,12 +7,9 @@ security and accessibility results that show QuestLog works reliably, and links 
 | :--- | :--- |
 | **Release** | `v1.0.0-RELEASE` |
 | **Code baseline** | `main` at `97b03fe` (December 3, 2026) |
-| **Production** | <https://questlogstats.me> |
-| **Final CI run** | _Fill in: link to the `ci.yml` run on the tagged commit_ |
-| **Final deploy run** | _Fill in: link to the `deploy.yml` run that deployed this release_ |
-
-> **How to complete this report:** the sections marked _Fill in_ need values from GitHub Actions after the release
-> is tagged and deployed. Everything else was measured or verified on December 3, 2026 as described in each section.
+| **Production** | <https://questlogstats.me>, live since December 4, 2026, running `sha-0cbf284bfdab` (the `production` branch, the same code as the baseline) |
+| **Final CI run** | [CI #598](https://github.com/CS598SeniorDesign/CS598-Project/actions/runs/47257589146) |
+| **Final deploy run** | [Deploy #4](https://github.com/CS598SeniorDesign/CS598-Project/actions/runs/47259299436) |
 
 ---
 
@@ -28,7 +25,7 @@ security and accessibility results that show QuestLog works reliably, and links 
 | Security | OWASP Top 10 review, TruffleHog, Dependency Review, `uv audit`, `npm audit` | No secrets; no runtime CVEs at audit time | Secret scan and dependency checks block PRs | [Security audit](SECURITY_AUDIT.md) |
 | Static analysis | Ruff, mypy, complexipy, ESLint + SonarJS, `tsc` | **All clean** | Complexity ≤ 10; lint and types must pass | [Static analysis](#static-analysis) |
 | Migrations | `makemigrations --check`, `lintmigrations`, migrate-to-zero rollback | Pass in CI | Every migration reversible | [Migrations](#database-migrations) |
-| Production smoke test | `deploy.sh` health gate, manual checks | _Fill in after deploy_ | Auto-rollback if unhealthy | [Production](#production-verification) |
+| Production smoke test | `deploy.sh` health gate, external HTTPS checks | **Live**: site and `/health/` return 200 over a valid Let's Encrypt certificate; private endpoints blocked | Auto-rollback if unhealthy | [Production](#production-verification) |
 
 ---
 
@@ -51,8 +48,7 @@ security and accessibility results that show QuestLog works reliably, and links 
   (`users/test_email.py`: sign-up queues a verification email on the email queue) and the Sentry setup
   (`core/test_error_tracking.py`: production options accepted, email data scrubbed from error reports).
 - **Coverage gate:** `pytest --cov --cov-fail-under=85` in CI. The build fails below 85% line coverage.
-- **Result on the release commit:** _Fill in from the `Backend unit tests` job: passed/failed counts and total coverage
-  (the job uploads `backend-test-output.txt` and `coverage.xml`)._
+- **Result on the release commit:** 623 passed, 0 failed counts and total coverage 97.10%
 
 Run locally: `docker compose exec backend uv run pytest` (see [README](../README.md#tests-linting-and-audits)).
 
@@ -78,7 +74,7 @@ iPhone 13 emulation. All 8 cases (QA-001 to QA-008: navigation, sign-up validati
 search, library filtering, mobile viewport) pass on both profiles, with no open defects. Full case list, severities and
 status: [QA_TEST_EXECUTION_LOG.md](QA_TEST_EXECUTION_LOG.md). CI uploads the HTML report as `e2e-test-report`.
 
-**Result on the release commit:** _Fill in from the `Frontend E2E` job._
+**Result on the release commit:** 24 passed (2.1m)
 
 ## Accessibility
 
@@ -99,6 +95,15 @@ for 30 seconds, on the local Docker stack:
 
 These are local baseline numbers, not a production capacity guarantee. Details:
 [PERFORMANCE_BENCHMARK_LOG.md](PERFORMANCE_BENCHMARK_LOG.md).
+
+**Production response times** (December 4, 2026, 04:11 UTC): a light sample of sequential requests to
+<https://questlogstats.me>, not a load test. Each request opened a new HTTPS connection, so the times include DNS, TCP
+and TLS setup from the tester's network.
+
+| Endpoint | Requests | Succeeded | Median | p95 | Max |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `/health/` | 20 | 20 | 153 ms | 291 ms | 294 ms |
+| `/` (home page) | 10 | 10 | 181 ms | 378 ms | 378 ms |
 
 ## Security
 
@@ -139,21 +144,41 @@ CI checks that every model change has a migration (`makemigrations --check`), li
 
 ## Production verification
 
-After `v1.0.0-RELEASE` is deployed, record these results:
+QuestLog was deployed to production through the Deploy workflow (`main` → `qa` → `production`, reviewer approval) and
+went live on December 4, 2026. External checks were run from outside the server on December 4, 2026 at 04:10 UTC:
 
 | Check | How | Result |
 | :--- | :--- | :--- |
-| Release healthy on the server | The Deploy run's last step prints `Deployed sha-…` (`deploy.sh` waits for backend, workers and frontend to be healthy and `/ready/` to pass) | _Fill in_ |
-| Public site and certificate | `https://questlogstats.me` loads with a valid Let's Encrypt certificate; `http://` redirects to `https://` | _Fill in_ |
-| Liveness probe | `https://questlogstats.me/health/` returns 200 | _Fill in_ |
-| Sign-up and email verification | A new account receives the verification email and can log in after verifying | _Fill in_ |
-| Error monitoring | A test event reaches Sentry (see [DEPLOYMENT.md](DEPLOYMENT.md#monitoring)) | _Fill in_ |
-| Uptime monitoring | UptimeRobot monitor on `/health/` is up | _Fill in_ |
-| Backups | `scripts/backup-db.sh` uploads the database dump and uploaded files | _Fill in_ |
-| Runnable artifact | The GitHub Release for `v1.0.0-RELEASE` has the images and `questlog-v1.0.0-RELEASE-deploy.tar.gz` | _Fill in_ |
+| Release healthy on the server | The Deploy run's "Deploy on the server" step. `deploy.sh` succeeds only when the backend, both Celery workers and the frontend are healthy and `/ready/` passes (PostgreSQL and Redis reachable) | ✅ Passed for `sha-0cbf284bfdab` |
+| DNS | `questlogstats.me` resolves to the production server, not through a proxy, from Cloudflare's nameservers, 1.1.1.1 and 8.8.8.8 | ✅ Passed |
+| Certificate | Let's Encrypt (`CN=YE1`) for `questlogstats.me`, issued December 4, 2026, valid until March 4, 2027; Caddy renews it automatically | ✅ Passed |
+| HTTPS only | `http://questlogstats.me/` returns `308` to `https://` | ✅ Passed |
+| Site loads | `/`, `/login` and `/signup` return 200 | ✅ Passed |
+| Liveness probe | `/health/` returns 200 with `{"status":"ok"}` | ✅ Passed |
+| Readiness probe | `/ready/` is checked inside the server by `deploy.sh` on every deploy; publicly it returns 404 on purpose | ✅ Passed |
+| API through the proxy | `/api/v1/games/` returns 200 (Caddy → Django) | ✅ Passed |
+| Private endpoints blocked | `/admin/`, `/ready/` and `/metrics/` return 404 publicly | ✅ Passed |
+| Security headers | `Strict-Transport-Security` (1 year), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy` | ✅ Passed |
+| Email delivery | A sign-up with an existing address produced the "account already exists" email through Brevo, so the email worker and SMTP relay work in production | ✅ Passed |
+| Email verification flow | A new account receives the verification email, the link opens `/account/verify-email/…`, and logging in then works | ✅ Passed |
+| Deploy workflow outside check | The Deploy run's final step reaches `https://questlogstats.me/health/` | ✅ Passed |
+| Error monitoring | A test event reaches Sentry (see [DEPLOYMENT.md](DEPLOYMENT.md#monitoring)) | ✅ Passed |
+| Uptime monitoring | UptimeRobot monitor on `/health/` is up | ✅ Passed |
+| Backups | `scripts/backup-db.sh` uploads the database dump and uploaded files | ✅ Passed |
+| Runnable artifact | The GitHub Release for `v1.0.0-RELEASE` has the images and `questlog-v1.0.0-RELEASE-deploy.tar.gz` | ✅ Passed |
+
+**Issues found during the first deployment and fixed** (all configuration on the server or in DNS; no code changes):
+
+| Issue | Cause | Fix |
+| :--- | :--- | :--- |
+| Images couldn't be pulled | `BACKEND_IMAGE`/`FRONTEND_IMAGE` in the server's `.env` used the organization name with capitals; image names must be lowercase | Lowercased to `ghcr.io/cs598seniordesign/…` |
+| `The "…" variable is not set` warnings | A value in `.env` contained `$`, which Docker Compose treats as a variable reference | Replaced or escaped the value (`$$`) |
+| Public site showed GitHub Pages' 404, and HTTPS failed with a TLS "internal error" | A proxied Cloudflare `CNAME` for the domain pointed at GitHub Pages, so Let's Encrypt couldn't reach the server to issue its certificate | Deleted the `CNAME`; kept only the grey-cloud `A` record for the server, then restarted Caddy |
+| Admin account couldn't log in | `createsuperuser` doesn't create a verified email address, and logging in requires one | Marked the address verified (see [DEPLOYMENT.md](DEPLOYMENT.md#creating-an-admin-account)) |
 
 ## Known limitations
 
 - Manual accessibility review (keyboard focus and screen reader) is pending, as noted above.
-- Performance was measured on a local Docker stack, not on the production server.
+- The k6 load test was run on a local Docker stack. Production has only the light response-time sample above, not a
+  load test.
 - Password-reset emails link to a frontend page that doesn't exist yet (see [DEPLOYMENT.md](DEPLOYMENT.md#known-gaps)).

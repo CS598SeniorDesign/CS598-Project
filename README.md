@@ -91,7 +91,6 @@ Edit `.env` for a local trial:
 
 - `APP_DOMAIN=localhost`. Caddy then serves `https://localhost` with a locally trusted certificate; accept the browser's
   certificate warning if it shows one.
-- `BACKEND_IMAGE` and `FRONTEND_IMAGE`: replace `<github-owner-lowercase>` with `cs598seniordesign`.
 - `ALLOWED_HOSTS=localhost,backend`, and `https://localhost` for `CSRF_TRUSTED_ORIGINS`, `CORS_ALLOWED_ORIGINS`,
   `FRONTEND_URL` and `BACKEND_URL`.
 - Fill in `DJANGO_SECRET_KEY`, `DATABASE_PASSWORD` and `REDIS_PASSWORD` with random values
@@ -316,6 +315,9 @@ Bruno and select the `Local` environment.
 | `GET http://localhost:8000/ready/` | Backend readiness (PostgreSQL and Redis are reachable) |
 | `GET http://localhost:3000/api/health` | Frontend liveness |
 
+In production, <https://questlogstats.me/health/> is public (UptimeRobot polls it), while `/ready/` is reachable only
+inside the server, where `deploy.sh` checks it on every deploy.
+
 Both production images include a Docker `HEALTHCHECK` that polls these endpoints. Keep the trailing slash on the
 backend URLs: without it Django redirects, which makes health checks look flaky.
 
@@ -482,7 +484,6 @@ and [`frontend/README.md`](frontend/README.md#contributing-to-the-frontend).
 - [`docs/PERFORMANCE_BENCHMARK_LOG.md`](docs/PERFORMANCE_BENCHMARK_LOG.md) — k6 workload, thresholds and results
 - [`docs/VALIDATION_REPORT.md`](docs/VALIDATION_REPORT.md) — master test report for the release (unit, integration,
   E2E, performance, security and accessibility)
-- [`docs/RELEASE_SIGNOFF.md`](docs/RELEASE_SIGNOFF.md) — Team Lead certification for `v1.0.0-RELEASE`
 - [`CHANGELOG.md`](CHANGELOG.md) — changes in each release, generated from Conventional Commits
 - [`AI_USAGE_LOG.md`](AI_USAGE_LOG.md) — required log of all generative AI use
 - [`.github/workflows/ci.yml`](.github/workflows/ci.yml) — the CI pipeline

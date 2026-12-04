@@ -74,8 +74,8 @@
 
 #### Technical & Engineering Requirements:
 1. **Working Midterm Alpha Build & Core MVP Integration:**
-   - [ ] Implementation and merge of core MVP user stories into `main` via peer-reviewed PRs.
-   - [ ] Functional integration connecting frontend UI components to backend business logic and database models.
+   - [x] Implementation and merge of core MVP user stories into `main` via peer-reviewed PRs.
+   - [x] Functional integration connecting frontend UI components to backend business logic and database models.
    - [x] **Git Issues Communication:** All test results, identified API bugs, and refactoring needs must be logged as Git Issues and linked directly to fixing PRs.
 2. **Code Quality Metrics & Supply Chain Security:**
    - [x] **Static Code Analysis Caps:** Enforcement of cognitive and cyclomatic complexity limits via static analysis tools (e.g., SonarQube/CodeClimate).
@@ -86,13 +86,13 @@
    - [x] **Data Privacy Controls:** Implementation of basic PII protection, secure password hashing (Bcrypt/Argon2), and soft-delete mechanics (`deleted_at` timestamps) instead of destructive hard deletes.
 4. **Automated Integration Testing & Validation Logs:**
    - [x] Comprehensive integration test suite verifying end-to-end API response contracts and database transactions.
-   - [ ] Detailed test execution logs attached to GitHub/GitLab Issues documenting pass/fail metrics (minimum 60% coverage target).
+   - [x] Detailed test execution logs attached to GitHub/GitLab Issues documenting pass/fail metrics (minimum 60% coverage target).
 5. **Environment Toggles & Documentation Package:**
    - [x] Implementation of environment feature flags/toggles to safely enable or disable incomplete features in staging/production.
-   - [ ] Updated `README.md`, visual architecture/UML diagrams, and step-by-step developer setup guides.
+   - [x] Updated `README.md`, visual architecture/UML diagrams, and step-by-step developer setup guides.
    - [x] **Team Lead Verification & AI Log:** The Team Lead must review and verify that the cumulative `AI_USAGE_LOG.md` includes all Sprint 2–3 prompts and code verification records.
 6. **In-Class Live Prototype Demonstration:**
-   - [ ] 8–10 minute in-person demonstration showcasing authenticated user workflows, live CRUD functionality, and active database operations.
+   - [x] 8–10 minute in-person demonstration showcasing authenticated user workflows, live CRUD functionality, and active database operations.
 
 ---
 
@@ -104,23 +104,23 @@
 
 #### Technical & Engineering Requirements:
 1. **Feature-Complete Beta Release & Feature Freeze:**
-   - [ ] Complete implementation of all core and secondary user features (strict **Feature Freeze** enforced following this submission).
-   - [ ] All QA testing findings, bug reports, and regression fixes communicated and tracked through GitHub/GitLab Issues.
+   - [x] Complete implementation of all core and secondary user features (strict **Feature Freeze** enforced following this submission).
+   - [x] All QA testing findings, bug reports, and regression fixes communicated and tracked through GitHub/GitLab Issues.
 2. **Automated E2E Testing, Quality Assurance & Bug Tracking:**
-   - [ ] Automated E2E browser/mobile UI test execution scripts (e.g., Cypress, Playwright, Appium) testing primary user journeys.
-   - [ ] Complete QA Test Execution & Bug Tracking Log posted to Git Issues detailing edge cases tested, severity levels, and resolution status.
+   - [x] Automated E2E browser/mobile UI test execution scripts (e.g., Cypress, Playwright, Appium) testing primary user journeys.
+   - [x] Complete QA Test Execution & Bug Tracking Log posted to Git Issues detailing edge cases tested, severity levels, and resolution status.
 3. **Operations & Health Probes:**
-   - [ ] Implementation of standard HTTP `/health` (liveness) and `/ready` (readiness) operational probes for service health checks.
-   - [ ] Structured JSON logging (timestamp, log level, request ID, user ID) across backend services.
+   - [x] Implementation of standard HTTP `/health` (liveness) and `/ready` (readiness) operational probes for service health checks.
+   - [x] Structured JSON logging (timestamp, log level, request ID, user ID) across backend services.
 4. **Performance Benchmarking & Accessibility Audit:**
-   - [ ] Load and stress test execution logs (e.g., k6, JMeter) recording API response latencies and server throughput under load.
-   - [ ] Web Content Accessibility Guidelines (WCAG 2.1 AA) compliance audit log covering color contrast, keyboard navigation, and screen reader support.
+   - [x] Load and stress test execution logs (e.g., k6, JMeter) recording API response latencies and server throughput under load.
+   - [x] Web Content Accessibility Guidelines (WCAG 2.1 AA) compliance audit log covering color contrast, keyboard navigation, and screen reader support.
 5. **Code Maintainability & Documentation Package:**
-   - [ ] **Quality OOP Code & Comments:** Industry-standard OOP formatting with comprehensive method-level annotations, parameter descriptions, and clean error handling.
-   - [ ] **Developer & Maintenance Manual:** Detailed technical documentation covering system architecture, database ERD diagrams, third-party service dependencies, and guides for future developers.
-   - [ ] **Team Lead Audit & AI Log:** Team Lead verification of repository cleanliness, issue closure status, and append of all Beta phase generative AI prompts in `AI_USAGE_LOG.md`.
+   - [x] **Quality OOP Code & Comments:** Industry-standard OOP formatting with comprehensive method-level annotations, parameter descriptions, and clean error handling.
+   - [x] **Developer & Maintenance Manual:** Detailed technical documentation covering system architecture, database ERD diagrams, third-party service dependencies, and guides for future developers.
+   - [x] **Team Lead Audit & AI Log:** Team Lead verification of repository cleanliness, issue closure status, and append of all Beta phase generative AI prompts in `AI_USAGE_LOG.md`.
 6. **In-Class Live Prototype Demonstration:**
-   - [ ] 8–10 minute live feature walkthrough demonstrating complete system resilience, edge-case handling, and end-to-end user workflows.
+   - [x] 8–10 minute live feature walkthrough demonstrating complete system resilience, edge-case handling, and end-to-end user workflows.
 
 ---
 
@@ -132,22 +132,22 @@
 
 #### Technical & Engineering Requirements:
 1. **Live Production Launch & Operational Observability:**
-   - [ ] Application fully deployed to a live, publicly accessible production environment with custom domain and valid SSL/TLS certificates.
-   - [ ] Configured liveness/readiness health probes and active production monitoring (e.g., Sentry, Datadog).
+   - [x] Application fully deployed to a live, publicly accessible production environment with custom domain and valid SSL/TLS certificates.
+   - [x] Configured liveness/readiness health probes and active production monitoring (e.g., Sentry, Datadog).
 2. **Mandatory Compiled Runnable Artifact:**
-   - [ ] Self-contained runnable release artifact:
+   - [x] Self-contained runnable release artifact:
      - Mobile Application package (Android `.apk`, iOS `.ipa`/TestFlight bundle).
      - Standalone Desktop binary or Containerized environment (`Docker container`, runnable executable).
 3. **Repository Archival, Governance & Team Lead Certification:**
-   - [ ] Final production release tagged `v1.0.0-RELEASE` on `main`.
-   - [ ] **Team Lead Final Sign-Off:** The Team Lead must certify that all Git Issues have been closed or triaged, all feature branches are cleanly merged or pruned, repository integrity is maintained, and all documentation is complete.
+   - [x] Final production release tagged `v1.0.0-RELEASE` on `main`.
+   - [x] **Team Lead Final Sign-Off:** The Team Lead must certify that all Git Issues have been closed or triaged, all feature branches are cleanly merged or pruned, repository integrity is maintained, and all documentation is complete.
 4. **Master Documentation & Best Practices Audit:**
-   - [ ] **Production README.md:** Professional documentation containing badges, live production URL, artifact download instructions, build/run steps, and user guide.
-   - [ ] **Developer Maintenance Manual:** Publication-ready technical manual covering software architecture, OOP component structures, database ERD diagrams, API specifications, and contributor guidelines.
-   - [ ] **Final Master AI Log:** Complete, audited `AI_USAGE_LOG.md` documenting every prompt, AI tool version, generated code segment, human refactoring, and validation test across Senior Project 2.
-   - [ ] **Validation Log Archive:** Master test report compiling unit, integration, E2E, performance, security, and accessibility test results proving system reliability.
+   - [x] **Production README.md:** Professional documentation containing badges, live production URL, artifact download instructions, build/run steps, and user guide.
+   - [x] **Developer Maintenance Manual:** Publication-ready technical manual covering software architecture, OOP component structures, database ERD diagrams, API specifications, and contributor guidelines.
+   - [x] **Final Master AI Log:** Complete, audited `AI_USAGE_LOG.md` documenting every prompt, AI tool version, generated code segment, human refactoring, and validation test across Senior Project 2.
+   - [x] **Validation Log Archive:** Master test report compiling unit, integration, E2E, performance, security, and accessibility test results proving system reliability.
 5. **Engineering Open House (EOH) Public Presentation & Defense:**
-   - [ ] Delivery of an in-person public demonstration at the EOH event featuring a sharp **2–3 minute elevator pitch** covering problem space, architecture, technical innovation, and live application walkthrough for industry judges and faculty.
+   - [x] Delivery of an in-person public demonstration at the EOH event featuring a sharp **2–3 minute elevator pitch** covering problem space, architecture, technical innovation, and live application walkthrough for industry judges and faculty.
 
 ---
 

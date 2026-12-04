@@ -1,7 +1,9 @@
 # Deploying QuestLog
 
-QuestLog runs at **<https://questlogstats.me>** on a single Docker server. This page explains how code gets there and
-how to keep the deployment healthy. It assumes the accounts and the server are already set up.
+QuestLog runs at **<https://questlogstats.me>** on a single Docker server, live since December 4, 2026. This page
+explains how code gets there and how to keep the deployment healthy. It assumes the accounts and the server are already
+set up. The results of the first production deployment are recorded in
+[VALIDATION_REPORT.md](VALIDATION_REPORT.md#production-verification).
 
 - [The pipeline](#the-pipeline)
 - [What runs on the server](#what-runs-on-the-server)
@@ -140,6 +142,36 @@ C="docker compose -f docker-compose.prod.yml --env-file .env --env-file .image.e
 
 Settings in `.env` aren't baked into the images, so changing one doesn't need a deploy.
 
+Two rules for values in `.env`:
+
+- **Image names are lowercase:** `BACKEND_IMAGE=ghcr.io/cs598seniordesign/questlog-backend`. Docker rejects capitals in
+  image names, so the organization name can't be copied as GitHub shows it.
+- **No `$` in values.** Docker Compose reads `$NAME` as a variable reference, warns `The "NAME" variable is not set`
+  and drops that part of the value. Generate secrets with `openssl rand -base64 48 | tr -d '\n/+='`, which never
+  produces `$`. For a third-party key that contains `$`, write it as `$$`, except in `DATABASE_*` and `BACKUP_*`
+  values, which `backup-db.sh` reads directly: regenerate those instead.
+
+Check the file after editing:
+`$C config --quiet && echo OK` should print only `OK`, and `grep -n '=<' .env` should print nothing.
+
+### Creating an admin account
+
+Sign-in requires a verified email address, and `createsuperuser` doesn't create one, so mark it verified after
+creating the account (replace the address):
+
+```bash
+$C exec backend python manage.py createsuperuser
+$C exec backend python manage.py shell -c "
+from allauth.account.models import EmailAddress
+from users.models import User
+u = User.objects.get(email__iexact='you@example.com')
+EmailAddress.objects.update_or_create(user=u, email=u.email.lower(), defaults={'verified': True, 'primary': True})
+"
+```
+
+The Django admin is off in production (`ADMIN_ENABLED=False`), so this account is only an elevated login on the site.
+Use a normal account, created through **Sign Up**, for everyday use and demos.
+
 ### Rotating secrets
 
 | Secret | How |
@@ -196,7 +228,7 @@ Each run puts these in the backup bucket:
 | :--- | :--- | :--- |
 | OS security updates | Automatic | `unattended-upgrades`. Reboot when `/var/run/reboot-required` exists (`sudo reboot`); the stack restarts on its own. |
 | Disk space | Monthly | `df -h /` and `docker system df`. `deploy.sh` removes images older than two weeks, and container logs are capped at 100 MB per service. |
-| Certificates | Automatic | Caddy renews them. If renewal fails, check that the DNS record is still grey-cloud and that ports 80 and 443 are open. |
+| Certificates | Automatic | Caddy renews them about a month before expiry (the first certificate, issued December 4, 2026, expires March 4, 2027). If renewal fails, check that the DNS record is still grey-cloud and that ports 80 and 443 are open. |
 | Dependency updates | As PRs arrive | Merge them through the normal promotion path; the images pick them up on the next deploy. |
 | Domain renewal | Yearly | Namecheap. The free year ends one year after registration. |
 | Oracle idle reclamation | Ongoing | An idle Free Tier instance can be reclaimed. Upgrading the account to Pay As You Go prevents this (keep a $1 budget alert). |
@@ -233,7 +265,12 @@ scripts and `.env` template. Images are published for x86 and ARM.
 | Deploy run fails in `deploy` with "missing DEPLOY_HOST…" | The `production` environment's secrets or variables. |
 | Deploy fails with SSH "Permission denied" | The `DEPLOY_SSH_KEY` doesn't match `/home/deploy/.ssh/authorized_keys`, or `DEPLOY_KNOWN_HOSTS` is out of date. On the server, `sudo journalctl -u ssh -n 20` shows why. |
 | `deploy.sh` rolled back | The run log shows the last 50 backend log lines. Usually a missing `.env` value or a failed migration. |
+| `deploy.sh` waits 5 minutes with every service `missing`, after `invalid reference format: repository name … must be lowercase` | `BACKEND_IMAGE`/`FRONTEND_IMAGE` in `.env` contain capitals. See [Changing settings](#changing-settings). |
+| `The "…" variable is not set. Defaulting to a blank string.` | A value in `.env` contains `$`. Find it with `grep -n '\$' .env` (only the `REDIS_*_URL` lines should use `${REDIS_PASSWORD}`). If the database started with a truncated password on a brand-new server, remove its empty volume before redeploying. |
+| Public site shows "Site not found · GitHub Pages", or `server: cloudflare` | DNS isn't pointing at the server. In Cloudflare, the bare domain must have only the `A` record for the server, set to **DNS only**: delete any `CNAME` to `*.github.io` and any `185.199.x.153` records, and remove the custom domain in GitHub → Settings → Pages. `dig +short questlogstats.me` must print only the server's IP. |
+| HTTPS fails with a TLS "internal error" while port 80 redirects | Caddy has no certificate, usually because DNS pointed elsewhere when it tried to get one. Fix DNS, then `$C restart caddy` and watch `$C logs -f caddy` for "certificate obtained". Let's Encrypt allows 5 failed attempts per hour; Caddy then falls back to ZeroSSL. |
 | Site down but containers healthy | `$C logs caddy`, then the Cloudflare DNS record, then Oracle's security list and the server's iptables rules for 80/443. |
+| Login says the password is wrong or the email isn't verified | The account's email isn't verified, e.g. one made with `createsuperuser`. See [Creating an admin account](#creating-an-admin-account). Signing up again with the same address only sends an "account already exists" email. |
 | Verification emails not arriving | Look for `email_sent`, `email_retry`, `email_failed` or `email_rejected` in `$C logs email-worker`. Then check Brevo's **Transactional → Logs**. Test SMTP directly with `$C exec backend python manage.py sendtestemail <address>`. |
 | Emails link to the wrong site | `FRONTEND_URL` in `.env`. The domain is applied by `sync_site` on every backend start. |
 | Profile covers missing after a deploy | Check that the `media_data` volume exists (`docker volume ls`) and is mounted. Restore with `restore-media.sh`. |
