@@ -1,4 +1,4 @@
-# QuestLog production (and staging) stack. See docs/DEPLOYMENT.md.
+# QuestLog production stack. See docs/DEPLOYMENT.md.
 #
 # Runs prebuilt images from GitHub Container Registry; nothing is built on the server. The deploy workflow copies this
 # directory to the server and runs scripts/deploy.sh, which writes the image tag to .image.env and starts the stack:

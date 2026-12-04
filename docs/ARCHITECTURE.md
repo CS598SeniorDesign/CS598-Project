@@ -22,6 +22,7 @@ the code they describe.
 10. [Sequence — Library Add & Soft Delete](#10-sequence--library-add--soft-delete)
 11. [Activity — Recommendation Engine](#11-activity--recommendation-engine)
 12. [CI/CD Pipeline](#12-cicd-pipeline)
+13. [Production Deployment](#13-production-deployment)
 
 ---
 
@@ -832,4 +833,46 @@ flowchart LR
 ```
 
 Release flow: feature branch → PR (one approval, all checks green) → `main` → annotated tag (`v0.1.0-alpha`,
-`v0.5.0-alpha`, ...).
+`v0.5.0-alpha`, ..., `v1.0.0-RELEASE`). A `v*` tag runs `release-image.yml`, which publishes x86 and ARM images and a
+GitHub Release whose notes are generated from Conventional Commits. Deployment is a separate workflow, described next.
+
+## 13. Production Deployment
+
+QuestLog runs at <https://questlogstats.me> on one Oracle Cloud (Ampere ARM) server, live since December 4, 2026. Code
+reaches it only through `main` → `qa` → `production` pull requests and a reviewer's approval. Operations, backups and
+troubleshooting are in [DEPLOYMENT.md](DEPLOYMENT.md).
+
+```mermaid
+flowchart LR
+    subgraph github["GitHub"]
+        prodbranch["production branch"] --> deploy["Deploy workflow<br/>promotion check · CI ·<br/>build images · reviewer approval"]
+        deploy --> ghcr[("GitHub Container Registry<br/>images tagged by commit")]
+    end
+
+    users(["Browsers"]) -- "HTTPS" --> dns["Cloudflare DNS<br/>A record, DNS only"]
+    dns --> caddy
+
+    subgraph server["Oracle Cloud server · Docker Compose"]
+        caddy["Caddy<br/>Let's Encrypt TLS · :80 → :443"]
+        caddy -- "/api/* · /_allauth/* · /health/ · /static/*" --> backend["Django + Gunicorn"]
+        caddy -- "everything else" --> frontend["Next.js"]
+        frontend -- "server-side API calls" --> backend
+        backend --> pg[("PostgreSQL + pgvector")]
+        backend --> redis[("Redis")]
+        worker["celery-worker<br/>imports · training"] --> redis
+        email["email-worker<br/>verification emails"] --> redis
+        beat["celery-beat"] --> redis
+        worker --> pg
+        backend --> media[("media_data volume<br/>profile covers")]
+    end
+
+    deploy -- "SSH: scripts/deploy.sh<br/>health checks · auto-rollback" --> server
+    ghcr -- "docker pull" --> server
+    email -- "SMTP :587" --> brevo["Brevo"]
+    backend & worker -- "errors · cron check-ins" --> sentry["Sentry"]
+    uptime["UptimeRobot"] -- "/health/" --> caddy
+    server -- "nightly pg_dump + covers" --> bucket[("Oracle Object Storage")]
+```
+
+Only Caddy publishes ports. The database, Redis, Django, the workers and Next.js are reachable only on the Compose
+network, and Caddy returns 404 for `/admin`, `/ready/` and `/metrics/` publicly.
