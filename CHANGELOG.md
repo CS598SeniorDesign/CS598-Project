@@ -57,6 +57,9 @@ All notable changes to QuestLog, grouped by release. Generated from commit messa
 
 ### Other changes
 
+- update documentation (`150b185`)
+- update docs (`0ea95bf`)
+- updates for proto 4 (`ff29322`)
 - update audit cert (`6ecabe8`)
 - update to fix qa validation fe smoke test failure (`3ab5250`)
 - fix session test errors (`67805e0`)
