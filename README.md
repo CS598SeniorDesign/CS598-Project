@@ -1,5 +1,15 @@
 # QuestLog
 
+[![Live site](https://img.shields.io/website?url=https%3A%2F%2Fquestlogstats.me%2Fhealth%2F&label=questlogstats.me&up_message=online&down_message=offline)](https://questlogstats.me)
+[![CI](https://github.com/CS598SeniorDesign/CS598-Project/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/CS598SeniorDesign/CS598-Project/actions/workflows/ci.yml)
+[![Deploy](https://github.com/CS598SeniorDesign/CS598-Project/actions/workflows/deploy.yml/badge.svg)](https://github.com/CS598SeniorDesign/CS598-Project/actions/workflows/deploy.yml)
+[![Release images](https://github.com/CS598SeniorDesign/CS598-Project/actions/workflows/release-image.yml/badge.svg)](https://github.com/CS598SeniorDesign/CS598-Project/releases)
+[![Backend coverage gate](https://img.shields.io/badge/backend%20coverage-%E2%89%A585%25-brightgreen)](docs/VALIDATION_REPORT.md)
+[![Python](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)](backend/pyproject.toml)
+[![Django](https://img.shields.io/badge/django-6.1-092E20?logo=django&logoColor=white)](backend/pyproject.toml)
+[![Next.js](https://img.shields.io/badge/next.js-16-000000?logo=nextdotjs&logoColor=white)](frontend/package.json)
+[![Conventional Commits](https://img.shields.io/badge/commits-conventional-FE5196?logo=conventionalcommits&logoColor=white)](CHANGELOG.md)
+
 QuestLog is a web platform for board game players to manage their game collections, log play sessions, rate games,
 see their gameplay statistics, get game recommendations, and plan game nights with friends. It runs in production at
 <https://questlogstats.me>.
@@ -9,6 +19,8 @@ running stack and explains where code goes.
 
 ## Table of Contents
 
+- [Using QuestLog](#using-questlog)
+- [Download and Run a Release](#download-and-run-a-release)
 - [Architecture Overview](#architecture-overview)
 - [Repository Layout](#repository-layout)
 - [Getting Started](#getting-started)
@@ -28,6 +40,75 @@ running stack and explains where code goes.
 - [Development Workflow](#development-workflow)
 - [Contributing](#contributing)
 - [Further Documentation](#further-documentation)
+
+## Using QuestLog
+
+QuestLog is live at **<https://questlogstats.me>**. It works in any current desktop or mobile browser; there is
+nothing to install.
+
+1. **Create an account.** Choose **Sign Up**, enter your email and a password, then open the verification email and
+   click its link. You can log in once your email is verified. For extra security, turn on two-factor authentication
+   under **Settings** (authenticator app or recovery codes).
+2. **Set up your profile.** Pick an avatar, then add a display name, bio and cover photo under **Profile → Edit**.
+3. **Build your library.** Search for games under **Games** (results come from BoardGameGeek) and add them to your
+   library or wishlist, or rate them. If you already use BoardGameGeek, **Import from BGG** on the **Library** page
+   brings in your collection.
+4. **Log plays.** Open a game and choose **Log Play** to record who played, the scores and the winner. Registered
+   friends can be added as players.
+5. **See your stats.** The **Dashboard** and **Analytics** pages show your play history and win rates. Open a friend's
+   profile to see your head-to-head record and shared stats.
+6. **Get recommendations.** **Recommendations** suggests games based on your library, ratings and plays. Tune the
+   suggestions with your preferences and the strategy filters, and rate suggestions to improve them.
+7. **Play with friends.** On **Community**, send friend requests, join game groups, plan game nights and RSVP, and see
+   what's trending. **Chat** lets you message friends directly; its settings control who can message you.
+
+Light and dark themes are under **Settings**. Deleting your account from **Settings** removes your profile and game
+data.
+
+## Download and Run a Release
+
+Every release (a `v*` tag, for example `v1.0.0-RELEASE`) is published on the
+[Releases page](https://github.com/CS598SeniorDesign/CS598-Project/releases) as a self-contained, runnable container
+environment:
+
+- **Container images** for x86 and ARM: `ghcr.io/cs598seniordesign/questlog-backend:<tag>` and
+  `ghcr.io/cs598seniordesign/questlog-frontend:<tag>`.
+- **`questlog-<tag>-deploy.tar.gz`**: the production Compose file, Caddy configuration, scripts and the `.env`
+  template needed to run them.
+- **Release notes**: the changes in that release, generated from commit messages (also in
+  [`CHANGELOG.md`](CHANGELOG.md)).
+
+To run a release on one machine with Docker:
+
+```bash
+TAG=v1.0.0-RELEASE
+curl -LO "https://github.com/CS598SeniorDesign/CS598-Project/releases/download/$TAG/questlog-$TAG-deploy.tar.gz"
+mkdir questlog && tar -xzf "questlog-$TAG-deploy.tar.gz" -C questlog && cd questlog
+cp .env.production.example .env
+```
+
+Edit `.env` for a local trial:
+
+- `APP_DOMAIN=localhost`. Caddy then serves `https://localhost` with a locally trusted certificate; accept the browser's
+  certificate warning if it shows one.
+- `BACKEND_IMAGE` and `FRONTEND_IMAGE`: replace `<github-owner-lowercase>` with `cs598seniordesign`.
+- `ALLOWED_HOSTS=localhost,backend`, and `https://localhost` for `CSRF_TRUSTED_ORIGINS`, `CORS_ALLOWED_ORIGINS`,
+  `FRONTEND_URL` and `BACKEND_URL`.
+- Fill in `DJANGO_SECRET_KEY`, `DATABASE_PASSWORD` and `REDIS_PASSWORD` with random values
+  (`openssl rand -base64 48 | tr -d '\n/+='`).
+- To skip email setup, leave `SMTP_HOST` empty and set `EMAIL_SEND_ASYNC=False`: verification links are then printed in
+  the backend's log (`docker compose -f docker-compose.prod.yml logs backend`).
+- Leave the `SENTRY_*` and `BACKUP_*` values empty, and set `BGG_API_TOKEN` if you have one (game search needs it).
+
+Then start it:
+
+```bash
+sh scripts/deploy.sh "$TAG"   # pulls the images, starts the stack and waits until every service is healthy
+```
+
+Open <https://localhost>. If the images are private, run `docker login ghcr.io` with a GitHub token that has the
+`read:packages` scope first. The production deployment of the same release is described in
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
 ## Architecture Overview
 
@@ -72,6 +153,7 @@ CS598-Project/
 ├── performance/k6/           # k6 load test scripts and exported results
 ├── .github/
 │   ├── workflows/            # ci.yml, deploy.yml, release-image.yml
+│   ├── scripts/changelog.sh  # Generates CHANGELOG.md and release notes from Conventional Commits
 │   └── dependabot.yml        # Weekly backend/frontend and monthly tooling dependency updates
 ├── .husky/                   # Git hooks (commit-msg runs commitlint)
 ├── docker-compose.yml        # Local stack: db, redis, backend, celery-worker, celery-beat, flower, frontend (+ prometheus)
@@ -79,6 +161,7 @@ CS598-Project/
 ├── commitlint.config.js      # Conventional Commits rules
 ├── package.json              # Root tooling only: Husky + commitlint
 ├── trufflehog-exclude.txt    # Paths the secret scan skips (lockfiles)
+├── CHANGELOG.md              # Changes in each release (generated; don't edit by hand)
 ├── ONBOARDING.md             # Developer onboarding guide
 ├── AI_USAGE_LOG.md           # Required log of all generative AI use
 └── INSTRUCTIONS.md           # Course deliverable instructions and requirements
@@ -357,7 +440,9 @@ flowchart LR
   request into `qa` that doesn't come from `main`, or into `production` that doesn't come from `qa`.
 - **Deployment** happens only from `production`, after a reviewer approves the run. A failed health check rolls the
   server back to the last healthy release automatically. Details: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
-- **Releases**: pushing a `v*` tag runs `release-image.yml`, which publishes versioned images and a GitHub Release.
+- **Releases**: pushing a `v*` tag runs `release-image.yml`, which publishes versioned images and a GitHub Release
+  whose notes list the release's changes, generated from Conventional Commits. Regenerate the committed
+  [`CHANGELOG.md`](CHANGELOG.md) before tagging: `.github/scripts/changelog.sh --next <tag> > CHANGELOG.md`.
 
 ## Contributing
 
@@ -395,5 +480,9 @@ and [`frontend/README.md`](frontend/README.md#contributing-to-the-frontend).
 - [`docs/QA_TEST_EXECUTION_LOG.md`](docs/QA_TEST_EXECUTION_LOG.md) — E2E journeys and test results
 - [`docs/ACCESSIBILITY_AUDIT_LOG.md`](docs/ACCESSIBILITY_AUDIT_LOG.md) — accessibility criteria and results
 - [`docs/PERFORMANCE_BENCHMARK_LOG.md`](docs/PERFORMANCE_BENCHMARK_LOG.md) — k6 workload, thresholds and results
+- [`docs/VALIDATION_REPORT.md`](docs/VALIDATION_REPORT.md) — master test report for the release (unit, integration,
+  E2E, performance, security and accessibility)
+- [`docs/RELEASE_SIGNOFF.md`](docs/RELEASE_SIGNOFF.md) — Team Lead certification for `v1.0.0-RELEASE`
+- [`CHANGELOG.md`](CHANGELOG.md) — changes in each release, generated from Conventional Commits
 - [`AI_USAGE_LOG.md`](AI_USAGE_LOG.md) — required log of all generative AI use
 - [`.github/workflows/ci.yml`](.github/workflows/ci.yml) — the CI pipeline
