@@ -88,6 +88,9 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The changelog is built from the commits since the previous tag, so it needs the full history and tags.
+          fetch-depth: 0
 
       - name: Create the release with the deployment files attached
         env:
@@ -106,5 +109,8 @@ jobs:
           To run this release, unpack \`questlog-${TAG}-deploy.tar.gz\`, copy \`.env.production.example\` to \`.env\` and
           fill it in, then run \`sh scripts/deploy.sh ${TAG}\`. Set \`APP_DOMAIN=localhost\` to try it on one machine
           (Caddy then uses a locally trusted certificate). See docs/DEPLOYMENT.md for details.
+
           EOF
+          # Changes since the previous release, grouped by Conventional Commit type (same script as CHANGELOG.md).
+          bash .github/scripts/changelog.sh --tag "$TAG" >> notes.md
           gh release create "$TAG" "questlog-${TAG}-deploy.tar.gz" --title "QuestLog $TAG" --notes-file notes.md --verify-tag
