@@ -10,95 +10,256 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
-from pathlib import Path
-from datetime import timedelta
-import environ
+import importlib.util
 import os
+from pathlib import Path
 
+import environ
+from celery.schedules import crontab
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 env = environ.Env(
     DEBUG=(bool, False),
-    SECRET_KEY=(str, ''),
-    JWT_SIGNING_KEY=(str, ''),
-    ALLOWED_HOSTS=(list, ['localhost']),
-    CORS_ALLOWED_ORIGINS=(list, ['http://localhost:3000']),
-    FRONTEND_URL=(str, 'http://localhost:3000'),
-    BACKEND_URL=(str, 'http://localhost:8000'),
-    DATABASE_URL=(str, 'sqlite:///db.sqlite3'),
+    SECRET_KEY=(str, ""),
+    ALLOWED_HOSTS=(list, ["localhost"]),
+    CORS_ALLOWED_ORIGINS=(list, ["http://localhost:3000"]),
+    CSRF_TRUSTED_ORIGINS=(list, ["http://localhost:3000"]),
+    FRONTEND_URL=(str, "http://localhost:3000"),
+    BACKEND_URL=(str, "http://localhost:8000"),
+    DATABASE_NAME=(str, "questlog_db"),
+    DATABASE_USERNAME=(str, "django"),
+    DATABASE_PASSWORD=(str),
+    DATABASE_ENGINE=(str, "django.db.backends.postgresql"),
+    DATABASE_HOST=(str, "db"),
+    DATABASE_PORT=(int, 5432),
+    REDIS_PASSWORD=(str),
+    REDIS_CACHE_URL=(str, "redis://redis:6379/0"),
+    REDIS_SESSION_URL=(str, "redis://redis:6379/1"),
+    REDIS_CELERY_URL=(str, "redis://redis:6379/2"),
+    SECURE_SSL_REDIRECT=(bool, False),
 )
 
-environ.Env.read_env(os.path.join(BASE_DIR, '.env'))
+environ.Env.read_env(os.path.join(BASE_DIR, ".env"))
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = env('DJANGO_SECRET_KEY')
+SECRET_KEY = env.str("DJANGO_SECRET_KEY", default="")
+BGG_API_TOKEN = env.str("BGG_API_TOKEN", default="")
+# The shortest gap QuestLog leaves between any two requests to BGG, across every process (see catalog.bgg_client).
+BGG_MINIMUM_SECONDS_BETWEEN_REQUESTS = env.float("BGG_MINIMUM_SECONDS_BETWEEN_REQUESTS", default=2.0)
+# How long BGG search results are kept before BGG is asked again for the same query.
+BGG_SEARCH_CACHE_SECONDS = env.int("BGG_SEARCH_CACHE_SECONDS", default=60 * 60 * 24)
+# Stored games older than this are fetched from BGG again (ratings and ranks change over time).
+BGG_CATALOG_REFRESH_DAYS = env.int("BGG_CATALOG_REFRESH_DAYS", default=30)
+# How many placeholder or stale games the nightly refresh fetches, 20 per BGG request.
+BGG_CATALOG_REFRESH_BATCH_SIZE = env.int("BGG_CATALOG_REFRESH_BATCH_SIZE", default=200)
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = env('DEBUG', default=False)
+DEBUG = env.bool("DEBUG", default=False)
+ADMIN_ENABLED = env.bool("ADMIN_ENABLED", default=DEBUG)
 
-ALLOWED_HOSTS = env.list('ALLOWED_HOSTS')
+ALLOWED_HOSTS = env.list("ALLOWED_HOSTS")
+
+FEATURE_FLAGS: dict[str, bool] = {
+    "ANALYTICS": env.bool("FEATURE_ANALYTICS", default=False),
+    "BGG_SYNC": env.bool("FEATURE_BGG_SYNC", default=False),
+    "RECOMMENDATIONS": env.bool("FEATURE_RECOMMENDATIONS", default=False),
+}
 
 
 # Application definition
 
 INSTALLED_APPS = [
-    'django.contrib.admin',
-    'django.contrib.auth',
-    'django.contrib.contenttypes',
-    'django.contrib.sessions',
-    'django.contrib.messages',
-    'django.contrib.staticfiles',
-    'rest_framework',
-    'corsheaders',
-    'rest_framework_simplejwt.token_blacklist',
+    "django.contrib.admin",
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
+    "django.contrib.postgres",
+    "django.contrib.sites",
+    "rest_framework",
+    # django-allauth (Authentication extension and MFA)
+    "allauth",
+    "allauth.headless",
+    "allauth.account",
+    "allauth.socialaccount",
+    "allauth.mfa",
     # Apps/Models
-    'profiles',
-    'catalog',
-    'tracking',
+    "analytics",
+    "profiles",
+    "catalog",
+    "core",
+    "tracking",
+    "users",
+    "recommendations",
+    "community",
 ]
+
+# django-migration-linter is a development tool (`manage.py lintmigrations` in CI), so the production image does not
+# include it. Register it only where it is installed.
+if importlib.util.find_spec("django_migration_linter") is not None:
+    INSTALLED_APPS.append("django_migration_linter")
+
+SITE_ID = 1
+# Shown in account email subjects. `manage.py sync_site` (run by entrypoint.sh) applies it, with the domain taken from
+# FRONTEND_URL.
+SITE_NAME = env.str("SITE_NAME", default="QuestLog")
+
+AUTH_USER_MODEL = "users.User"
 
 MIDDLEWARE = [
-    'corsheaders.middleware.CorsMiddleware',
-    'django.middleware.security.SecurityMiddleware',
-    'django.contrib.sessions.middleware.SessionMiddleware',
-    'django.middleware.common.CommonMiddleware',
-    'django.middleware.csrf.CsrfViewMiddleware',
-    'django.contrib.auth.middleware.AuthenticationMiddleware',
-    'django.contrib.messages.middleware.MessageMiddleware',
-    'django.middleware.clickjacking.XFrameOptionsMiddleware',
-    'csp.middleware.CSPMiddleware',
+    "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "core.middleware.RequestContextMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "allauth.account.middleware.AccountMiddleware",
 ]
 
-ROOT_URLCONF = 'config.urls'
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+    },
+}
+
+ROOT_URLCONF = "config.urls"
 
 TEMPLATES = [
     {
-        'BACKEND': 'django.template.backends.django.DjangoTemplates',
-        'DIRS': [],
-        'APP_DIRS': True,
-        'OPTIONS': {
-            'context_processors': [
-                'django.template.context_processors.request',
-                'django.contrib.auth.context_processors.auth',
-                'django.contrib.messages.context_processors.messages',
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [],
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
             ],
         },
     },
 ]
 
-WSGI_APPLICATION = 'config.wsgi.application'
+WSGI_APPLICATION = "config.wsgi.application"
 
 
 # Database
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
+# DATABASES = {
+#     'default': env.db('DATABASE_URL')
+# }
+
 DATABASES = {
-    'default': env.db('DATABASE_URL')
+    "default": {
+        "ENGINE": env("DATABASE_ENGINE"),
+        "NAME": env("DATABASE_NAME"),
+        "USER": env("DATABASE_USERNAME"),
+        "PASSWORD": env("DATABASE_PASSWORD"),
+        "HOST": env("DATABASE_HOST"),
+        "PORT": env("DATABASE_PORT"),
+    }
+}
+
+CACHES = {
+    "default": {
+        "BACKEND": "django_redis.cache.RedisCache",
+        "LOCATION": env("REDIS_CACHE_URL"),
+        "OPTIONS": {"CLIENT_CLASS": "django_redis.client.DefaultClient"},
+    }
+}
+
+SESSION_ENGINE = "django.contrib.sessions.backends.cached_db"
+SESSION_CACHE_ALIAS = "sessions"
+CACHES["sessions"] = {
+    "BACKEND": "django_redis.cache.RedisCache",
+    "LOCATION": env("REDIS_SESSION_URL"),
+    "OPTIONS": {"CLIENT_CLASS": "django_redis.client.DefaultClient"},
+}
+
+# Celery (config/celery.py): background and scheduled tasks, with Redis database 2 as broker and result store.
+CELERY_BROKER_URL = env("REDIS_CELERY_URL")
+CELERY_RESULT_BACKEND = env("REDIS_CELERY_URL")
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+CELERY_ACCEPT_CONTENT = ["json"]
+CELERY_TASK_SERIALIZER = "json"
+CELERY_RESULT_SERIALIZER = "json"
+CELERY_TIMEZONE = "UTC"
+# Report STARTED while a task runs, so clients polling a task can tell queued from running.
+CELERY_TASK_TRACK_STARTED = True
+# Re-queue a task if its worker dies mid-run, instead of losing it. Tasks must be safe to run twice.
+CELERY_TASK_ACKS_LATE = True
+CELERY_TASK_REJECT_ON_WORKER_LOST = True
+# Tasks can run for minutes (BGG imports, model training), so each worker process takes one at a time.
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1
+# Default limits; long tasks set their own.
+CELERY_TASK_SOFT_TIME_LIMIT = 5 * 60
+CELERY_TASK_TIME_LIMIT = 6 * 60
+CELERY_RESULT_EXPIRES = 60 * 60 * 24
+# Keep Django's LOGGING (JSON lines) instead of Celery's own log format.
+CELERY_WORKER_HIJACK_ROOT_LOGGER = False
+CELERY_WORKER_SEND_TASK_EVENTS = True  # lets Flower show task progress
+CELERY_TASK_SEND_SENT_EVENT = True
+# Account emails (users.tasks.send_email) have their own queue, so they are not held up behind long imports or model
+# training. Production runs a dedicated email worker for it; in development the single worker serves both queues.
+CELERY_TASK_ROUTES = {"users.tasks.send_email": {"queue": "email"}}
+# Run tasks inline instead of queueing them, for working without a worker (e.g. running the backend outside Docker).
+CELERY_TASK_ALWAYS_EAGER = env.bool("CELERY_TASK_ALWAYS_EAGER", default=False)
+# In eager mode, still save results so status endpoints (e.g. GET /plays/sync/<task_id>/) work.
+CELERY_TASK_STORE_EAGER_RESULT = CELERY_TASK_ALWAYS_EAGER
+
+# Removed library and wishlist entries are kept this long (so re-adding a game restores its house rules, and BGG
+# collection imports do not re-add games the user removed), then deleted for good.
+LIBRARY_ITEM_RETENTION_DAYS = env.int("LIBRARY_ITEM_RETENTION_DAYS", default=90)
+
+# Periodic tasks queued by Celery beat. Times are UTC.
+CELERY_BEAT_SCHEDULE = {
+    # Keeps the cached recommendation models warm (they expire after an hour), so requests rarely have to build them.
+    "refresh-recommender-caches": {
+        "task": "recommendations.tasks.refresh_recommender_caches",
+        "schedule": crontab(minute="*/30"),
+    },
+    # Full rebuild: models, pgvector embeddings (dropping opted-out users' data), and offline evaluation.
+    "train-recommender-nightly": {
+        "task": "recommendations.tasks.train_recommender",
+        "schedule": crontab(hour=3, minute=0),
+    },
+    # Permanently deletes library/wishlist entries users removed more than LIBRARY_ITEM_RETENTION_DAYS ago.
+    "purge-removed-library-items-daily": {
+        "task": "tracking.tasks.purge_removed_library_items",
+        "schedule": crontab(hour=2, minute=30),
+    },
+    "recommendation-feedback-report-weekly": {
+        "task": "recommendations.tasks.recommendation_report",
+        "schedule": crontab(day_of_week="mon", hour=4, minute=0),
+        "kwargs": {"days": 7},
+    },
+    # Fetches placeholder games (BGG was unreachable when they were stored) and games not refreshed in
+    # BGG_CATALOG_REFRESH_DAYS, up to BGG_CATALOG_REFRESH_BATCH_SIZE per night.
+    "refresh-stale-board-games-nightly": {
+        "task": "catalog.tasks.refresh_stale_board_games",
+        "schedule": crontab(hour=5, minute=0),
+    },
+    # Keeps date-based relationship tags (Regular, Long Time No See) current and removes tags for ended friendships.
+    "refresh-relationship-tags-nightly": {
+        "task": "analytics.tasks.refresh_all_relationship_tags",
+        "schedule": crontab(hour=5, minute=30),
+    },
+}
+
+CHANNEL_LAYERS = {
+    "default": {"BACKEND": "channels_redis.core.RedisChannelLayer", "CONFIG": {"hosts": env.list("REDIS_CACHE_URL")}}
 }
 
 
@@ -107,26 +268,89 @@ DATABASES = {
 
 AUTH_PASSWORD_VALIDATORS = [
     {
-        'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
+        "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator",
     },
     {
-        'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
+        "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
     },
     {
-        'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator',
+        "NAME": "django.contrib.auth.password_validation.CommonPasswordValidator",
     },
     {
-        'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator',
+        "NAME": "django.contrib.auth.password_validation.NumericPasswordValidator",
     },
 ]
 
+PASSWORD_HASHERS = [
+    "django.contrib.auth.hashers.Argon2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2SHA1PasswordHasher",
+]
 
+AUTHENTICATION_BACKENDS = [
+    "django.contrib.auth.backends.ModelBackend",
+    "allauth.account.auth_backends.AuthenticationBackend",
+]
+
+# django allauth settings
+
+# Base auth settings
+ACCOUNT_UNIQUE_EMAIL = True
+ACCOUNT_EMAIL_VERIFICATION = "mandatory"
+ACCOUNT_USER_MODEL_USERNAME_FIELD = None
+ACCOUNT_EMAIL_CONFIRMATION_EXPIRE_DAYS = 3
+ACCOUNT_LOGIN_METHODS = {"email"}
+ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*"]
+# Queues verification and password-reset emails for the Celery email worker (see users/tasks.py).
+ACCOUNT_ADAPTER = "users.adapter.AccountAdapter"
+
+HEADLESS_ONLY = True
+HEADLESS_CLIENTS = ("browser",)  # drops the app/token endpoints
+FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:3000")
+HEADLESS_FRONTEND_URLS = {
+    "account_confirm_email": f"{FRONTEND_URL}/account/verify-email/{{key}}",
+    "account_reset_password": f"{FRONTEND_URL}/account/password/reset",
+    "account_reset_password_from_key": f"{FRONTEND_URL}/account/password/reset/key/{{key}}",
+    "account_signup": f"{FRONTEND_URL}/account/signup",
+}
+HEADLESS_SERVE_SPECIFICATION = True
+
+MFA_SUPPORTED_TYPES = ["totp", "recovery_codes", "webauthn"]
+MFA_PASSKEY_LOGIN_ENABLED = True
+MFA_TOTP_ISSUER = "Questlog"
+
+SMTP_HOST = env.str("SMTP_HOST", default="")
+
+if SMTP_HOST:
+    MAILERS = {
+        "default": {
+            "BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+            "OPTIONS": {
+                "host": SMTP_HOST,
+                "port": env.int("SMTP_PORT", default=587),
+                "use_tls": env.bool("SMTP_USE_TLS", default=True),
+                "username": env.str("SMTP_USER", default=""),
+                "password": env.str("SMTP_PASSWORD", default=""),
+                # Without a timeout, an unresponsive relay would hold a worker (or a request) indefinitely.
+                "timeout": env.int("SMTP_TIMEOUT", default=15),
+            },
+        },
+    }
+else:
+    # No SMTP server in development: print emails (e.g. verification links) to the backend's log, unwrapped.
+    MAILERS = {"default": {"BACKEND": "core.email_backends.ReadableConsoleEmailBackend"}}
+
+DEFAULT_FROM_EMAIL = env.str("DEFAULT_FROM_EMAIL", default="QuestLog <noreply@localhost>")
+SERVER_EMAIL = DEFAULT_FROM_EMAIL
+# Send account emails from a Celery worker rather than inside the request. On by default when SMTP is configured, so
+# in development (console backend) the verification link still appears in the backend's own log.
+EMAIL_SEND_ASYNC = env.bool("EMAIL_SEND_ASYNC", default=bool(SMTP_HOST))
 # Internationalization
 # https://docs.djangoproject.com/en/6.0/topics/i18n/
 
-LANGUAGE_CODE = 'en-us'
+LANGUAGE_CODE = "en-us"
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = "UTC"
 
 USE_I18N = True
 
@@ -136,66 +360,129 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
-STATIC_URL = 'static/'
+STATIC_URL = "static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
+MEDIA_URL = "/media/"
+MEDIA_ROOT = BASE_DIR / "media"
+# django-migration-linter (`manage.py lintmigrations`): only lint QuestLog's own apps, since third-party migrations
+# (Django, allauth) are outside our control. Migrations listed in "ignore_name" were flagged but reviewed.
+# Every entry must say why it is safe.
+MIGRATION_LINTER_OPTIONS = {
+    "include_apps": ["catalog", "community", "core", "profiles", "recommendations", "tracking", "users"],
+    "ignore_name": [
+        # tracking: drops and recreates the play session tables to replace the BGG-based primary key. The tables held
+        # no data in any environment, and rolling back recreates them.
+        "0002_rebuild_play_session_tables",
+        # profiles: adds a partial unique index on bgg_username. Every existing value is blank (excluded from the
+        # index), so it cannot fail.
+        "0002_add_profile_bgg_username",
+        # tracking: drops the legacy library item status column, which 0005 has already copied into ownership and
+        # is_played, and adds a unique constraint that 0005 guarantees existing rows satisfy. Rolling back re-adds and
+        # repopulates status.
+        "0006_library_item_remove_status",
+    ],
+}
 
 # Established default authentication and permission classes if one is not specified
 REST_FRAMEWORK = {
-    'DEFAULT_AUTHENTICATION_CLASSES': (
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
-    ),
-    'DEFAULT_PERMISSION_CLASSES': (
-        'rest_framework.permissions.IsAuthenticated',
-    ),
+    "DEFAULT_AUTHENTICATION_CLASSES": ("rest_framework.authentication.SessionAuthentication",),
+    "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.AnonRateThrottle",
+        "rest_framework.throttling.UserRateThrottle",
+    ],
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": "60/min",
+        "user": "300/min",
+        "bgg-sync": "3/min",
+        "bgg-search": "30/min",
+        "player-search": "60/min",
+        "friend-requests": "30/hour",
+        "recommendations": "60/min",
+    },
 }
-
-# Established JWT settings
-
-SIMPLE_JWT = {
-    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=10),
-    'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
-    'ROTATE_REFRESH_TOKENS': True,
-    'BLACKLIST_AFTER_ROTATION': True,
-    'UPDATE_LAST_LOGIN': True,
-    'ALGORITHM': 'HS256',
-    'SIGNING_KEY': env('JWT_SECRET_KEY'),
-    'AUTH_HEADER_TYPES': ('Bearer',),
-}
-
-# Whitelists addresses
-CORS_ALLOWED_ORIGINS = env.list('CORS_ALLOWED_ORIGINS')
-CORS_ALLOW_CREDENTIALS = True
 
 # Prevents browsers from MIME-sniffing a response away from the declared content-type
 SECURE_CONTENT_TYPE_NOSNIFF = True
 
-# For browser's built-in XSS filter
-SECURE_BROWSER_XSS_FILTER = True
-
 # Prevents site from being loaded in an iframe
-X_FRAME_OPTIONS = 'DENY'
+X_FRAME_OPTIONS = "DENY"
 
 # Forces HTTPS
-SECURE_SSL_REDIRECT = True
+SECURE_SSL_REDIRECT = env("SECURE_SSL_REDIRECT", False)
+SECURE_REDIRECT_EXEMPT = [r"^health/$", r"^metrics/$"]
 SECURE_HSTS_SECONDS = 31536000
 SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 SECURE_HSTS_PRELOAD = True
 
 # Ensures cookies can't be read by JS
-SESSION_COOKIE_SECURE = True
+SESSION_COOKIE_SECURE = not DEBUG
+SESSION_COOKIE_AGE = 60 * 60 * 24 * 14
 SESSION_COOKIE_HTTPONLY = True
-CSRF_COOKIE_SECURE = True
-CSRF_COOKIE_HTTPONLY = True
-CSRF_COOKIE_SAMESITE = 'Lax'
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_AGE = 31449600
-CSRF_COOKIE_NAME = 'csrf_token'
+CSRF_COOKIE_NAME = "csrf_token"
 
-CSRF_TRUSTED_ORIGINS = env.list('CSRF_TRUSTED_ORIGINS')
+CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
 
-# Only allow resources from own backend and frontend
-CSP_DEFAULT_SRC = ("'self'",)
-CSP_SCRIPT_SRC = ("'self'",)
-CSP_STYLE_SRC = ("'self'", "'unsafe-inline'")
-CSP_IMG_SRC = ("'self'", "data:", "https:")
-CSP_FONT_SRC = ("'self'",)
-CSP_CONNECT_SRC = ("'self'", env('BACKEND_URL'))
-CSP_FRAME_ANCESTORS = ("'none'",)
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+# Logging: one JSON object per line, with request_id and user_id on every record (see core/structured_logging.py).
+# LOG_FORMAT=text gives human-readable lines for local debugging.
+LOG_LEVEL = env.str("LOGLEVEL", default="info").upper()
+LOG_FORMAT = env.str("LOG_FORMAT", default="json")
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "filters": {"request_context": {"()": "core.structured_logging.RequestContextFilter"}},
+    "formatters": {
+        "json": {"()": "core.structured_logging.JsonFormatter"},
+        "text": {
+            "format": "%(asctime)s %(levelname)s %(name)s [request_id=%(request_id)s user_id=%(user_id)s] %(message)s"
+        },
+    },
+    "handlers": {
+        "console": {"class": "logging.StreamHandler", "filters": ["request_context"], "formatter": LOG_FORMAT},
+    },
+    "root": {"handlers": ["console"], "level": LOG_LEVEL},
+    "loggers": {
+        "django": {"handlers": ["console"], "level": LOG_LEVEL, "propagate": False},
+        # Django logs 4xx responses here after the request context has been cleared, so those lines would have no
+        # request_id, and core.middleware's access log already records them. Unhandled exceptions (5xx) are logged
+        # while the request is still in progress, so they keep their request_id and stack trace.
+        "django.request": {"handlers": ["console"], "level": "ERROR", "propagate": False},
+        # runserver's own access log duplicates core.middleware's.
+        "django.server": {"handlers": ["console"], "level": "ERROR", "propagate": False},
+    },
+}
+
+# Error tracking: when SENTRY_DSN is set, errors, failed Celery tasks and missed Celery beat runs are sent to Sentry,
+# without emails, IP addresses, cookies or request bodies (see core.error_tracking).
+SENTRY_DSN = env.str("SENTRY_DSN", default="")
+if SENTRY_DSN:
+    from core.error_tracking import init_sentry
+
+    init_sentry(
+        dsn=SENTRY_DSN,
+        environment=env.str("SENTRY_ENVIRONMENT", default="production"),
+        release=env.str("SENTRY_RELEASE", default="") or None,
+        traces_sample_rate=env.float("SENTRY_TRACES_SAMPLE_RATE", default=0.1),
+    )
+
+# Monitoring: GET /metrics/ serves Prometheus metrics to callers sending "Authorization: Bearer <METRICS_TOKEN>".
+# Leave unset to disable the endpoint.
+METRICS_TOKEN = env.str("METRICS_TOKEN", default="")
+
+# Recommender experiment tracking (Phase IV). Training and evaluation runs are logged to every tracker listed:
+# "log" (structured log line), "mlflow", "wandb". mlflow and wandb need the monitoring extra: uv sync --extra monitoring
+RECOMMENDER_TRACKERS = env.list("RECOMMENDER_TRACKERS", default=["log"])
+MLFLOW_TRACKING_URI = env.str("MLFLOW_TRACKING_URI", default="")
+MLFLOW_EXPERIMENT_NAME = env.str("MLFLOW_EXPERIMENT_NAME", default="questlog-recommender")
+WANDB_PROJECT = env.str("WANDB_PROJECT", default="questlog-recommender")
+WANDB_ENTITY = env.str("WANDB_ENTITY", default="")
+# "offline" keeps runs on disk (sync later with `wandb sync`); "online" uploads them and needs WANDB_API_KEY.
+WANDB_MODE = env.str("WANDB_MODE", default="offline")
